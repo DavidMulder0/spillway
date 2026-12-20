@@ -1,0 +1,202 @@
+package com.spillway.model
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+@Serializable
+enum class ToneColor {
+    WHITE,
+    BLACK
+}
+
+@Serializable
+enum class MonochromeTint(val displayLabel: String) {
+    MATCH_TEXT("Match text"),
+    MATERIAL_YOU("Material You")
+}
+
+@Serializable
+enum class IconShape(val displayLabel: String) {
+    GLYPH_ONLY("Glyph"),
+    CIRCLE("Circle"),
+    SQUIRCLE("Squircle"),
+    ROUNDED_SQUARE("Rounded")
+}
+
+@Serializable
+sealed interface IconStyle {
+    val cacheKey: String
+
+    @Serializable
+    data object System : IconStyle {
+        override val cacheKey: String = "system"
+    }
+
+    @Serializable
+    data class IconPack(val packageName: String) : IconStyle {
+        override val cacheKey: String
+            get() = "pack:$packageName"
+    }
+
+    @Serializable
+    data class Monochrome(
+        val tint: MonochromeTint = MonochromeTint.MATCH_TEXT,
+        val shape: IconShape = IconShape.GLYPH_ONLY
+    ) : IconStyle {
+        override val cacheKey: String
+            get() = "mono:${tint.name}:${shape.name}"
+    }
+}
+
+/**
+ * Widget sizing tiers from XXS up to XXL.
+ * XS matches the original compact baseline metrics (40dp icon, 15.5sp label, 13.5sp notifications).
+ */
+@Serializable
+enum class WidgetSize(
+    val displayLabel: String,
+    val iconSizeDp: Float,
+    val iconSlotDp: Float,
+    val collapsedGapDp: Float,
+    val textGapDp: Float,
+    val rowHorizontalPaddingDp: Float,
+    val rowVerticalPaddingDp: Float,
+    val labelSp: Float,
+    val notifSp: Float,
+    val notifLineVerticalPaddingDp: Float,
+    val statusIconDp: Float
+) {
+    XXS(
+        displayLabel = "XXS",
+        iconSizeDp = 32f,
+        iconSlotDp = 36f,
+        collapsedGapDp = 6f,
+        textGapDp = 10f,
+        rowHorizontalPaddingDp = 6f,
+        rowVerticalPaddingDp = 3f,
+        labelSp = 13.5f,
+        notifSp = 12.0f,
+        notifLineVerticalPaddingDp = 1.5f,
+        statusIconDp = 22f
+    ),
+    XS(
+        displayLabel = "XS",
+        iconSizeDp = 40f,
+        iconSlotDp = 44f,
+        collapsedGapDp = 8f,
+        textGapDp = 12f,
+        rowHorizontalPaddingDp = 8f,
+        rowVerticalPaddingDp = 4f,
+        labelSp = 15.5f,
+        notifSp = 13.5f,
+        notifLineVerticalPaddingDp = 2.0f,
+        statusIconDp = 26f
+    ),
+    S(
+        displayLabel = "S",
+        iconSizeDp = 46f,
+        iconSlotDp = 50f,
+        collapsedGapDp = 9f,
+        textGapDp = 13f,
+        rowHorizontalPaddingDp = 8f,
+        rowVerticalPaddingDp = 5f,
+        labelSp = 17.5f,
+        notifSp = 15.0f,
+        notifLineVerticalPaddingDp = 2.5f,
+        statusIconDp = 30f
+    ),
+    M(
+        displayLabel = "M",
+        iconSizeDp = 52f,
+        iconSlotDp = 56f,
+        collapsedGapDp = 10f,
+        textGapDp = 14f,
+        rowHorizontalPaddingDp = 10f,
+        rowVerticalPaddingDp = 6f,
+        labelSp = 19.5f,
+        notifSp = 16.5f,
+        notifLineVerticalPaddingDp = 3.0f,
+        statusIconDp = 34f
+    ),
+    L(
+        displayLabel = "L",
+        iconSizeDp = 58f,
+        iconSlotDp = 62f,
+        collapsedGapDp = 11f,
+        textGapDp = 16f,
+        rowHorizontalPaddingDp = 10f,
+        rowVerticalPaddingDp = 7f,
+        labelSp = 22.0f,
+        notifSp = 18.5f,
+        notifLineVerticalPaddingDp = 3.5f,
+        statusIconDp = 38f
+    ),
+    XL(
+        displayLabel = "XL",
+        iconSizeDp = 66f,
+        iconSlotDp = 70f,
+        collapsedGapDp = 12f,
+        textGapDp = 18f,
+        rowHorizontalPaddingDp = 12f,
+        rowVerticalPaddingDp = 8f,
+        labelSp = 24.5f,
+        notifSp = 20.5f,
+        notifLineVerticalPaddingDp = 4.0f,
+        statusIconDp = 42f
+    ),
+    XXL(
+        displayLabel = "XXL",
+        iconSizeDp = 74f,
+        iconSlotDp = 78f,
+        collapsedGapDp = 14f,
+        textGapDp = 20f,
+        rowHorizontalPaddingDp = 12f,
+        rowVerticalPaddingDp = 10f,
+        labelSp = 27.5f,
+        notifSp = 23.0f,
+        notifLineVerticalPaddingDp = 4.5f,
+        statusIconDp = 48f
+    )
+}
+
+@Serializable
+data class AppEntry(
+    val packageName: String,
+    val activityName: String,
+    val userSerialNumber: Long = 0L,
+    val cachedLabel: String
+) {
+    /** Unique key across main profile, Work Profile, and Xiaomi Dual Apps. */
+    val uniqueKey: String
+        get() = "$packageName/$activityName#$userSerialNumber"
+
+    /** Key matching notifications posted by a package under a specific user profile. */
+    val packageProfileKey: PackageProfileKey
+        get() = PackageProfileKey(packageName = packageName, userSerialNumber = userSerialNumber)
+}
+
+data class PackageProfileKey(
+    val packageName: String,
+    val userSerialNumber: Long
+)
+
+@Serializable
+data class AppGroup(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val isCollapsible: Boolean = false,
+    val apps: List<AppEntry> = emptyList()
+)
+
+@Serializable
+data class WidgetConfig(
+    val appWidgetId: Int,
+    val textColor: ToneColor = ToneColor.WHITE,
+    val shadowColor: ToneColor = ToneColor.BLACK,
+    val size: WidgetSize = WidgetSize.M,
+    val iconStyle: IconStyle = IconStyle.System,
+    val groups: List<AppGroup> = emptyList()
+) {
+    val totalAppCount: Int
+        get() = groups.sumOf { it.apps.size }
+}

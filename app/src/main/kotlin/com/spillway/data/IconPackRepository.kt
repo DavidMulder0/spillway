@@ -1,0 +1,240 @@
+package com.spillway.data
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Resources
+import android.content.res.XmlResourceParser
+import android.graphics.drawable.Drawable
+import android.util.LruCache
+import com.spillway.model.AppEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.xmlpull.v1.XmlPullParser
+import java.text.Collator
+import java.util.Locale
+
+data class IconPackInfo(
+    val packageName: String,
+    val label: String
+)
+
+object IconPackRepository {
+
+    private val ICON_PACK_ACTIONS = listOf(
+        "org.adw.launcher.THEMES",
+        "com.novalauncher.THEME",
+        "com.anddoes.launcher.THEME",
+        "com.gau.go.launcherex.theme",
+        "com.dlto.atom.launcher.THEME",
+        "com.teslacoilsw.launcher.THEME"
+    )
+
+    private val filterCache = object : LruCache<String, IconPackFilter>(4) {}
+
+    private val collator: Collator
+        get() = Collator.getInstance(Locale.getDefault()).apply {
+            strength = Collator.PRIMARY
+        }
+
+    fun clearCache() {
+        synchronized(filterCache) {
+            filterCache.evictAll()
+        }
+    }
+
+    suspend fun loadInstalledIconPacks(context: Context): List<IconPackInfo> =
+        withContext(Dispatchers.IO) {
+            val pm = context.applicationContext.packageManager
+            val seen = LinkedHashMap<String, IconPackInfo>()
+
+            for (action in ICON_PACK_ACTIONS) {
+                val intent = Intent(action)
+                val resolved = runCatching {
+                    pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                }.getOrDefault(emptyList())
+
+                for (info in resolved) {
+                    val pkg = info.activityInfo?.packageName ?: continue
+                    if (pkg == context.packageName || seen.containsKey(pkg)) continue
+                    val label = runCatching {
+                        info.loadLabel(pm).toString().trim()
+                    }.getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
+                    seen[pkg] = IconPackInfo(packageName = pkg, label = label)
+                }
+            }
+
+            val nameCollator = collator
+            seen.values.sortedWith { a, b ->
+                val cmp = nameCollator.compare(a.label, b.label)
+                if (cmp != 0) cmp else a.packageName.compareTo(b.packageName)
+            }
+        }
+
+    fun resolveIconPackLabel(context: Context, packageName: String): String? {
+        val pm = context.packageManager
+        return runCatching {
+            val appInfo = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(appInfo).toString().trim().takeIf { it.isNotEmpty() } ?: packageName
+        }.getOrNull()
+    }
+
+    fun getPackFilter(context: Context, packPackage: String): IconPackFilter? {
+        synchronized(filterCache) {
+            filterCache.get(packPackage)?.let { return it }
+        }
+
+        val packResources = runCatching {
+            context.packageManager.getResourcesForApplication(packPackage)
+        }.getOrNull() ?: return null
+
+        val parsed = loadFilterFromResources(packResources, packPackage)
+            ?: loadFilterFromAssets(packResources)
+            ?: IconPackFilter()
+
+        synchronized(filterCache) {
+            filterCache.put(packPackage, parsed)
+        }
+        return parsed
+    }
+
+    fun loadDrawableForApp(
+        context: Context,
+        packPackage: String,
+        entry: AppEntry,
+        densityDpi: Int = context.resources.displayMetrics.densityDpi
+    ): Drawable? {
+        val packResources = runCatching {
+            context.packageManager.getResourcesForApplication(packPackage)
+        }.getOrNull() ?: return null
+
+        val filter = getPackFilter(context, packPackage) ?: return null
+        val drawableName = filter.resolveDrawableName(
+            packageName = entry.packageName,
+            activityName = entry.activityName
+        ) ?: return null
+
+        return loadPackDrawable(packResources, packPackage, drawableName, densityDpi)
+    }
+
+    fun loadPackDrawable(
+        packResources: Resources,
+        packPackage: String,
+        drawableName: String,
+        densityDpi: Int
+    ): Drawable? {
+        val resId = packResources.getIdentifier(drawableName, "drawable", packPackage)
+        if (resId == 0) return null
+        return runCatching {
+            packResources.getDrawableForDensity(resId, densityDpi, null)
+                ?: packResources.getDrawable(resId, null)
+        }.getOrNull()
+    }
+
+    private fun loadFilterFromAssets(resources: Resources): IconPackFilter? {
+        return runCatching {
+            resources.assets.open("appfilter.xml").bufferedReader(Charsets.UTF_8).use { reader ->
+                IconPackFilter.parse(reader.readText())
+            }
+        }.getOrNull()
+    }
+
+    private fun loadFilterFromResources(resources: Resources, packPackage: String): IconPackFilter? {
+        val xmlId = resources.getIdentifier("appfilter", "xml", packPackage)
+        if (xmlId == 0) return null
+        return runCatching {
+            val parser: XmlResourceParser = resources.getXml(xmlId)
+            parser.use { parseFromXmlResourceParser(it) }
+        }.getOrNull()
+    }
+
+    private fun parseFromXmlResourceParser(parser: XmlResourceParser): IconPackFilter {
+        val componentMap = LinkedHashMap<String, String>()
+        val packageFallbackMap = LinkedHashMap<String, String>()
+        val calendarMap = LinkedHashMap<String, String>()
+        val iconBacks = mutableListOf<String>()
+        var iconMask: String? = null
+        var iconUpon: String? = null
+        var iconScale = 1f
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                val tag = parser.name?.lowercase()
+                when (tag) {
+                    "item" -> {
+                        val comp = parser.getAttributeValue(null, "component")?.trim()
+                        val drawable = parser.getAttributeValue(null, "drawable")?.trim()
+                        if (!comp.isNullOrEmpty() && !drawable.isNullOrEmpty()) {
+                            parseComponentPair(comp)?.let { (key, pkg) ->
+                                componentMap.putIfAbsent(key, drawable)
+                                packageFallbackMap.putIfAbsent(pkg, drawable)
+                            }
+                        }
+                    }
+
+                    "calendar" -> {
+                        val comp = parser.getAttributeValue(null, "component")?.trim()
+                        val prefix = parser.getAttributeValue(null, "prefix")?.trim()
+                        if (!comp.isNullOrEmpty() && !prefix.isNullOrEmpty()) {
+                            parseComponentPair(comp)?.let { (key, _) ->
+                                calendarMap.putIfAbsent(key, prefix)
+                            }
+                        }
+                    }
+
+                    "iconback" -> {
+                        for (i in 0 until parser.attributeCount) {
+                            val name = parser.getAttributeName(i)?.lowercase().orEmpty()
+                            val value = parser.getAttributeValue(i)?.trim()
+                            if (name.startsWith("img") && !value.isNullOrEmpty()) {
+                                iconBacks += value
+                            }
+                        }
+                    }
+
+                    "iconmask" -> {
+                        if (iconMask == null) {
+                            iconMask = parser.getAttributeValue(null, "img1")?.trim()
+                        }
+                    }
+
+                    "iconupon" -> {
+                        if (iconUpon == null) {
+                            iconUpon = parser.getAttributeValue(null, "img1")?.trim()
+                        }
+                    }
+
+                    "scale" -> {
+                        val parsed = parser.getAttributeValue(null, "factor")?.toFloatOrNull()
+                        if (parsed != null && parsed in 0.2f..2.0f) {
+                            iconScale = parsed
+                        }
+                    }
+                }
+            }
+            event = parser.next()
+        }
+
+        return IconPackFilter(
+            componentMap = componentMap,
+            packageFallbackMap = packageFallbackMap,
+            calendarMap = calendarMap,
+            iconBacks = iconBacks,
+            iconMask = iconMask,
+            iconUpon = iconUpon,
+            iconScale = iconScale
+        )
+    }
+
+    private fun parseComponentPair(raw: String): Pair<String, String>? {
+        if (!raw.startsWith("ComponentInfo{") || !raw.endsWith("}")) return null
+        val inner = raw.removePrefix("ComponentInfo{").removeSuffix("}")
+        val slash = inner.indexOf('/')
+        if (slash <= 0 || slash >= inner.lastIndex) return null
+        val pkg = inner.substring(0, slash).trim()
+        val cls = inner.substring(slash + 1).trim()
+        if (pkg.isEmpty() || cls.isEmpty()) return null
+        return IconPackFilter.normalizeComponentKey(pkg, cls) to pkg
+    }
+}

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WidgetLabelBase">
+        <item name="android:textSize">15.5sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="WidgetNotifBase">
+        <item name="android:textSize">13.5sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <!-- Theme Variant 1: White Text + Black Drop Shadow -->
+    <style name="WidgetLabel.WhiteBlack" parent="WidgetLabelBase">
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:shadowColor">#D9000000</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <style name="WidgetNotif.WhiteBlack" parent="WidgetNotifBase">
+        <item name="android:textColor">#F5FFFFFF</item>
+        <item name="android:shadowColor">#D9000000</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <!-- Theme Variant 2: White Text + White Drop Shadow -->
+    <style name="WidgetLabel.WhiteWhite" parent="WidgetLabelBase">
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:shadowColor">#B3FFFFFF</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <style name="WidgetNotif.WhiteWhite" parent="WidgetNotifBase">
+        <item name="android:textColor">#F5FFFFFF</item>
+        <item name="android:shadowColor">#B3FFFFFF</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <!-- Theme Variant 3: Black Text + White Drop Shadow -->
+    <style name="WidgetLabel.BlackWhite" parent="WidgetLabelBase">
+        <item name="android:textColor">#FF111111</item>
+        <item name="android:shadowColor">#E6FFFFFF</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <style name="WidgetNotif.BlackWhite" parent="WidgetNotifBase">
+        <item name="android:textColor">#F2111111</item>
+        <item name="android:shadowColor">#E6FFFFFF</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <!-- Theme Variant 4: Black Text + Black Drop Shadow -->
+    <style name="WidgetLabel.BlackBlack" parent="WidgetLabelBase">
+        <item name="android:textColor">#FF111111</item>
+        <item name="android:shadowColor">#73000000</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.0</item>
+    </style>
+
+    <style name="WidgetNotif.BlackBlack" parent="WidgetNotifBase">
+        <item name="android:textColor">#F2111111</item>
+        <item name="android:shadowColor">#73000000</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.0</item>
+    </style>
+</resources>

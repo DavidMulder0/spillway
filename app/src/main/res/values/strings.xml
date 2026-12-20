@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Spillway</string>
+    <string name="widget_description">Minimalist Niagara-style app &amp; notification list with collapsible groups</string>
+    <string name="notification_listener_label">Spillway Widget Notifications</string>
+    <string name="widget_permission_missing">Notification access disabled — Tap to enable</string>
+    <string name="widget_empty_config">Tap to add groups &amp; apps in Spillway</string>
+</resources>
