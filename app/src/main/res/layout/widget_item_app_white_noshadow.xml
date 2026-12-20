@@ -25,7 +25,7 @@
 
     <TextView
         android:id="@+id/app_label"
-        style="@style/WidgetLabel.WhiteWhite"
+        style="@style/WidgetLabel.WhiteNoShadow"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"

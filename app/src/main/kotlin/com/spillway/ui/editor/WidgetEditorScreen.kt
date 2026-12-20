@@ -1,7 +1,7 @@
 package com.spillway.ui.editor
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,23 +22,29 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,34 +52,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.spillway.data.IconPackInfo
 import com.spillway.data.IconPackRepository
 import com.spillway.data.InstalledAppInfo
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
-import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
-import com.spillway.model.MonochromeTint
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetConfig
-import com.spillway.model.WidgetSize
+import com.spillway.notification.NotificationRepository
 import com.spillway.ui.components.AppIconImage
+import com.spillway.ui.components.AppVersionFooter
 import com.spillway.ui.components.DragHandleIcon
 import com.spillway.ui.components.DragReorderColumn
+import com.spillway.ui.components.PrivacyStatementCard
+import com.spillway.ui.xiaomi.XiaomiPermissionHelper
 import com.spillway.ui.xiaomi.XiaomiSetupCard
+
+private enum class EditorTab(val label: String) {
+    APPS("Apps"),
+    STYLE("Style")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +96,8 @@ fun WidgetEditorScreen(
     onSave: (WidgetConfig) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     var config by remember(initialConfig.appWidgetId) {
         mutableStateOf(
             if (initialConfig.groups.isEmpty()) {
@@ -100,9 +113,32 @@ fun WidgetEditorScreen(
         )
     }
 
+    var selectedTab by remember { mutableIntStateOf(EditorTab.APPS.ordinal) }
+    var showSetupSheet by remember { mutableStateOf(false) }
+
+    var hasNotifAccess by remember {
+        mutableStateOf(NotificationRepository.isNotificationAccessGranted(context))
+    }
+    var hasUnrestrictedBattery by remember {
+        mutableStateOf(XiaomiPermissionHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifAccess = NotificationRepository.isNotificationAccessGranted(context)
+                hasUnrestrictedBattery = XiaomiPermissionHelper.isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>?>(null) }
     var installedIconPacks by remember { mutableStateOf<List<IconPackInfo>>(emptyList()) }
     var activePickerGroupId by remember { mutableStateOf<String?>(null) }
+    var iconPickerTargetKey by remember { mutableStateOf<String?>(null) }
+    var configuringAppKey by remember { mutableStateOf<String?>(null) }
     var renamingGroup by remember { mutableStateOf<AppGroup?>(null) }
 
     LaunchedEffect(context) {
@@ -114,6 +150,12 @@ fun WidgetEditorScreen(
         config = config.copy(
             groups = config.groups.map { if (it.id == groupId) transform(it) else it }
         )
+    }
+
+    fun findAppByKey(key: String?): AppEntry? {
+        if (key == null) return null
+        return config.groups.asSequence().flatMap { it.apps.asSequence() }
+            .firstOrNull { it.uniqueKey == key }
     }
 
     Scaffold(
@@ -132,6 +174,12 @@ fun WidgetEditorScreen(
                             Text(secondaryActionLabel)
                         }
                     }
+                    IconButton(
+                        onClick = { showSetupSheet = true },
+                        modifier = Modifier.semantics { contentDescription = "Setup and About" }
+                    ) {
+                        InfoCircleIcon()
+                    }
                     Button(
                         onClick = { onSave(config) },
                         modifier = Modifier.padding(end = 12.dp)
@@ -146,47 +194,26 @@ fun WidgetEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Xiaomi HyperOS & Notification Access Checklist
-            XiaomiSetupCard()
-
-            // 2. Transparent Theme, Size (XXS–XXL), Icon Style & Text / Drop Shadow Controls
-            ThemeConfigCard(
-                textColor = config.textColor,
-                shadowColor = config.shadowColor,
-                size = config.size,
-                iconStyle = config.iconStyle,
-                installedIconPacks = installedIconPacks,
-                onTextColorChange = { config = config.copy(textColor = it) },
-                onShadowColorChange = { config = config.copy(shadowColor = it) },
-                onSizeChange = { config = config.copy(size = it) },
-                onIconStyleChange = { config = config.copy(iconStyle = it) }
-            )
-
-            // 3. Groups Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Groups (${config.groups.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Drag ≡ handles to reorder groups & apps. Groups are invisible on the home screen.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
+                EditorTab.entries.forEachIndexed { index, tab ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = { Text(tab.label) }
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                FilledTonalButton(
-                    onClick = {
+            }
+
+            when (EditorTab.entries[selectedTab]) {
+                EditorTab.APPS -> AppsTab(
+                    groups = config.groups,
+                    iconStyle = config.iconStyle,
+                    textColor = config.textColor,
+                    hasNotifAccess = hasNotifAccess,
+                    hasUnrestrictedBattery = hasUnrestrictedBattery,
+                    onSetupBannerClick = { showSetupSheet = true },
+                    onAddGroup = {
                         val nextNumber = config.groups.size + 1
                         config = config.copy(
                             groups = config.groups + AppGroup(
@@ -194,107 +221,81 @@ fun WidgetEditorScreen(
                                 isCollapsible = false
                             )
                         )
-                    }
-                ) {
-                    Text("+ Add Group")
-                }
-            }
-
-            // 4. Drag-and-Drop Groups List
-            if (config.groups.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "No groups yet",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = {
-                                config = config.copy(
-                                    groups = listOf(AppGroup(name = "Group 1"))
-                                )
-                            }
-                        ) {
-                            Text("Create First Group")
-                        }
-                    }
-                }
-            } else {
-                DragReorderColumn(
-                    items = config.groups,
-                    itemKey = { it.id },
-                    verticalSpacing = 12.dp,
-                    onMove = { from, to ->
+                    },
+                    onMoveGroup = { from, to ->
                         val mutable = config.groups.toMutableList()
                         val moved = mutable.removeAt(from)
                         mutable.add(to, moved)
                         config = config.copy(groups = mutable)
-                    }
-                ) { group, _, _, groupDragHandle ->
-                    GroupEditorCard(
-                        group = group,
-                        iconStyle = config.iconStyle,
-                        textColor = config.textColor,
-                        dragHandleModifier = groupDragHandle,
-                        onToggleCollapsible = { checked ->
-                            updateGroup(group.id) { it.copy(isCollapsible = checked) }
-                        },
-                        onRenameClick = { renamingGroup = group },
-                        onDeleteGroup = {
-                            config = config.copy(
-                                groups = config.groups.filterNot { it.id == group.id }
-                            )
-                        },
-                        onAddAppsClick = { activePickerGroupId = group.id },
-                        onSortAZ = {
-                            updateGroup(group.id) {
-                                it.copy(apps = InstalledAppsRepository.sortEntriesAlphabetically(it.apps))
-                            }
-                        },
-                        onMoveApp = { fromIdx, toIdx ->
-                            updateGroup(group.id) { g ->
-                                val mutable = g.apps.toMutableList()
-                                val moved = mutable.removeAt(fromIdx)
-                                mutable.add(toIdx, moved)
-                                g.copy(apps = mutable)
-                            }
-                        },
-                        onRemoveApp = { appKey ->
-                            updateGroup(group.id) { g ->
-                                g.copy(apps = g.apps.filterNot { it.uniqueKey == appKey })
-                            }
-                        }
-                    )
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    val nextNumber = config.groups.size + 1
-                    config = config.copy(
-                        groups = config.groups + AppGroup(
-                            name = "Group $nextNumber",
-                            isCollapsible = true
+                    },
+                    onToggleCollapsible = { groupId, checked ->
+                        updateGroup(groupId) { it.copy(isCollapsible = checked) }
+                    },
+                    onRenameGroup = { renamingGroup = it },
+                    onDeleteGroup = { groupId ->
+                        config = config.copy(
+                            groups = config.groups.filterNot { it.id == groupId }
                         )
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("+ Add Collapsible Group")
-            }
+                    },
+                    onSortGroupAZ = { groupId ->
+                        updateGroup(groupId) {
+                            it.copy(apps = InstalledAppsRepository.sortEntriesAlphabetically(it.apps))
+                        }
+                    },
+                    onMoveApp = { groupId, fromIdx, toIdx ->
+                        updateGroup(groupId) { g ->
+                            val mutable = g.apps.toMutableList()
+                            val moved = mutable.removeAt(fromIdx)
+                            mutable.add(toIdx, moved)
+                            g.copy(apps = mutable)
+                        }
+                    },
+                    onAddAppsClick = { activePickerGroupId = it },
+                    onIconClick = { iconPickerTargetKey = it.uniqueKey },
+                    onConfigureApp = { configuringAppKey = it.uniqueKey }
+                )
 
-            Spacer(modifier = Modifier.height(32.dp))
+                EditorTab.STYLE -> StyleTab(
+                    textColor = config.textColor,
+                    dropShadow = config.dropShadow,
+                    background = config.background,
+                    size = config.size,
+                    iconStyle = config.iconStyle,
+                    installedIconPacks = installedIconPacks,
+                    onTextColorChange = { config = config.copy(textColor = it) },
+                    onDropShadowChange = { config = config.copy(dropShadow = it) },
+                    onBackgroundChange = { config = config.copy(background = it) },
+                    onSizeChange = { config = config.copy(size = it) },
+                    onIconStyleChange = { config = config.copy(iconStyle = it) }
+                )
+            }
+        }
+    }
+
+    // Setup & About modal sheet (Xiaomi checklist, Privacy statement, Version footer)
+    if (showSetupSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSetupSheet = false },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Setup & About",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                XiaomiSetupCard()
+                PrivacyStatementCard()
+                AppVersionFooter()
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 
@@ -310,6 +311,127 @@ fun WidgetEditorScreen(
                 activePickerGroupId = null
             },
             onDismiss = { activePickerGroupId = null }
+        )
+    }
+
+    // App Detail / Config Dialog
+    val configuringApp = findAppByKey(configuringAppKey)
+    if (configuringApp != null) {
+        var draftTitle by remember(configuringApp.uniqueKey) {
+            mutableStateOf(configuringApp.customLabel ?: configuringApp.cachedLabel)
+        }
+        var draftMax by remember(configuringApp.uniqueKey) {
+            mutableStateOf(configuringApp.maxNotifications.coerceIn(0, 3))
+        }
+        AlertDialog(
+            onDismissRequest = { configuringAppKey = null },
+            title = { Text("Configure ${configuringApp.cachedLabel}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { iconPickerTargetKey = configuringApp.uniqueKey }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AppIconImage(
+                            entry = configuringApp,
+                            size = 40.dp,
+                            iconStyle = config.iconStyle,
+                            textColor = config.textColor
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App icon",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (configuringApp.iconOverride != null) {
+                                    "Custom override"
+                                } else {
+                                    "Using widget style"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { iconPickerTargetKey = configuringApp.uniqueKey }
+                        ) {
+                            Text("Change")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = draftTitle,
+                        onValueChange = { draftTitle = it },
+                        singleLine = true,
+                        label = { Text("App title") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Notifications to show", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (0..3).forEach { n ->
+                            FilterChip(
+                                selected = draftMax == n,
+                                onClick = { draftMax = n },
+                                label = { Text(n.toString()) }
+                            )
+                        }
+                    }
+
+                    TextButton(onClick = {
+                        config = config.copy(groups = config.groups.map { g ->
+                            g.copy(apps = g.apps.filterNot { it.uniqueKey == configuringApp.uniqueKey })
+                        })
+                        configuringAppKey = null
+                    }) {
+                        Text("Remove app", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cleanedTitle = draftTitle.trim()
+                        .takeIf { it.isNotEmpty() && it != configuringApp.cachedLabel }
+                    config = config.copy(groups = config.groups.map { g ->
+                        g.copy(apps = g.apps.map {
+                            if (it.uniqueKey == configuringApp.uniqueKey) {
+                                it.copy(customLabel = cleanedTitle, maxNotifications = draftMax)
+                            } else it
+                        })
+                    })
+                    configuringAppKey = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { configuringAppKey = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Icon Picker Sheet (can be opened directly from row icon OR from inside the App Detail Dialog)
+    val iconPickerTarget = findAppByKey(iconPickerTargetKey)
+    if (iconPickerTarget != null) {
+        IconPickerSheet(
+            app = iconPickerTarget,
+            installedIconPacks = installedIconPacks,
+            globalIconStyle = config.iconStyle,
+            onPick = { ovr ->
+                config = config.copy(groups = config.groups.map { g ->
+                    g.copy(apps = g.apps.map {
+                        if (it.uniqueKey == iconPickerTarget.uniqueKey) it.copy(iconOverride = ovr) else it
+                    })
+                })
+                iconPickerTargetKey = null
+            },
+            onDismiss = { iconPickerTargetKey = null }
         )
     }
 
@@ -349,431 +471,163 @@ fun WidgetEditorScreen(
 }
 
 @Composable
-private fun ThemeConfigCard(
-    textColor: ToneColor,
-    shadowColor: ToneColor,
-    size: WidgetSize,
+private fun AppsTab(
+    groups: List<AppGroup>,
     iconStyle: IconStyle,
-    installedIconPacks: List<IconPackInfo>,
-    onTextColorChange: (ToneColor) -> Unit,
-    onShadowColorChange: (ToneColor) -> Unit,
-    onSizeChange: (WidgetSize) -> Unit,
-    onIconStyleChange: (IconStyle) -> Unit
+    textColor: ToneColor,
+    hasNotifAccess: Boolean,
+    hasUnrestrictedBattery: Boolean,
+    onSetupBannerClick: () -> Unit,
+    onAddGroup: () -> Unit,
+    onMoveGroup: (from: Int, to: Int) -> Unit,
+    onToggleCollapsible: (groupId: String, checked: Boolean) -> Unit,
+    onRenameGroup: (AppGroup) -> Unit,
+    onDeleteGroup: (groupId: String) -> Unit,
+    onSortGroupAZ: (groupId: String) -> Unit,
+    onMoveApp: (groupId: String, from: Int, to: Int) -> Unit,
+    onAddAppsClick: (groupId: String) -> Unit,
+    onIconClick: (AppEntry) -> Unit,
+    onConfigureApp: (AppEntry) -> Unit
 ) {
-    val allSizes = remember { WidgetSize.entries }
-    var showIconPackDialog by remember { mutableStateOf(false) }
+    val showSetupBanner = !hasNotifAccess || !hasUnrestrictedBattery
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        if (showSetupBanner) {
+            SetupWarningBanner(
+                hasNotifAccess = hasNotifAccess,
+                onClick = onSetupBannerClick
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Appearance & Size",
+                text = "Groups (${groups.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Size selector: XXS .. XXL (with XS = compact baseline)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Size",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "${size.displayLabel} (${size.iconSizeDp.toInt()}dp icon · ${size.labelSp}sp text)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Slider(
-                value = size.ordinal.toFloat(),
-                onValueChange = { raw ->
-                    val idx = kotlin.math.round(raw).toInt().coerceIn(0, allSizes.lastIndex)
-                    val next = allSizes[idx]
-                    if (next != size) onSizeChange(next)
-                },
-                valueRange = 0f..allSizes.lastIndex.toFloat(),
-                steps = allSizes.size - 2,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                allSizes.forEach { tier ->
-                    val isSelected = tier == size
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            Color.Transparent
-                        },
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onSizeChange(tier) }
-                    ) {
-                        Text(
-                            text = tier.displayLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Text Color",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = textColor == ToneColor.WHITE,
-                        onClick = { onTextColorChange(ToneColor.WHITE) },
-                        label = { Text("White") }
-                    )
-                    FilterChip(
-                        selected = textColor == ToneColor.BLACK,
-                        onClick = { onTextColorChange(ToneColor.BLACK) },
-                        label = { Text("Black") }
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Drop Shadow",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = shadowColor == ToneColor.BLACK,
-                        onClick = { onShadowColorChange(ToneColor.BLACK) },
-                        label = { Text("Black") }
-                    )
-                    FilterChip(
-                        selected = shadowColor == ToneColor.WHITE,
-                        onClick = { onShadowColorChange(ToneColor.WHITE) },
-                        label = { Text("White") }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Icon Style: System / Monochrome / Icon Pack
             Text(
-                text = "Icons",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                text = "Drag ≡ handles to reorder. Groups are invisible on the home screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
+        }
+
+        if (groups.isEmpty()) {
+            Card(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
             ) {
-                FilterChip(
-                    selected = iconStyle is IconStyle.System,
-                    onClick = { onIconStyleChange(IconStyle.System) },
-                    label = { Text("System") }
-                )
-                FilterChip(
-                    selected = iconStyle is IconStyle.Monochrome,
-                    onClick = {
-                        if (iconStyle !is IconStyle.Monochrome) {
-                            onIconStyleChange(IconStyle.Monochrome())
-                        }
-                    },
-                    label = { Text("Monochrome") }
-                )
-                FilterChip(
-                    selected = iconStyle is IconStyle.IconPack,
-                    onClick = { showIconPackDialog = true },
-                    label = {
-                        val label = if (iconStyle is IconStyle.IconPack) {
-                            installedIconPacks.firstOrNull { it.packageName == iconStyle.packageName }?.label
-                                ?: "Icon Pack"
-                        } else {
-                            "Icon Pack"
-                        }
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                )
-            }
-
-            if (iconStyle is IconStyle.Monochrome) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Tint",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "No groups yet",
+                        style = MaterialTheme.typography.titleSmall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MonochromeTint.entries.forEach { tint ->
-                            FilterChip(
-                                selected = iconStyle.tint == tint,
-                                onClick = { onIconStyleChange(iconStyle.copy(tint = tint)) },
-                                label = { Text(tint.displayLabel) }
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Shape",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconShape.entries.forEach { shape ->
-                            FilterChip(
-                                selected = iconStyle.shape == shape,
-                                onClick = { onIconStyleChange(iconStyle.copy(shape = shape)) },
-                                label = { Text(shape.displayLabel, fontSize = 12.sp) }
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(onClick = onAddGroup) {
+                        Text("Create First Group")
                     }
                 }
             }
-
-            if (iconStyle is IconStyle.IconPack) {
-                val activePackLabel = installedIconPacks
-                    .firstOrNull { it.packageName == iconStyle.packageName }?.label
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (activePackLabel != null) {
-                        "Using: $activePackLabel (tap Icon Pack to change)"
-                    } else {
-                        "Pack unavailable (${iconStyle.packageName}) — falling back to system icons"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (activePackLabel != null) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    }
+        } else {
+            DragReorderColumn(
+                items = groups,
+                itemKey = { it.id },
+                verticalSpacing = 10.dp,
+                onMove = onMoveGroup
+            ) { group, _, _, groupDragHandle ->
+                GroupEditorCard(
+                    group = group,
+                    iconStyle = iconStyle,
+                    textColor = textColor,
+                    dragHandleModifier = groupDragHandle,
+                    onToggleCollapsible = { onToggleCollapsible(group.id, it) },
+                    onRenameClick = { onRenameGroup(group) },
+                    onDeleteGroup = { onDeleteGroup(group.id) },
+                    onSortAZ = { onSortGroupAZ(group.id) },
+                    onAddAppsClick = { onAddAppsClick(group.id) },
+                    onMoveApp = { from, to -> onMoveApp(group.id, from, to) },
+                    onIconClick = onIconClick,
+                    onConfigureApp = onConfigureApp
                 )
             }
+        }
 
-            if (showIconPackDialog) {
-                AlertDialog(
-                    onDismissRequest = { showIconPackDialog = false },
-                    title = { Text("Select Icon Pack") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (installedIconPacks.isEmpty()) {
-                                Text(
-                                    text = "No compatible icon packs found. Install an ADW, Nova, or Lawnchair icon pack from the Play Store.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                installedIconPacks.forEach { pack ->
-                                    val isSelected = iconStyle is IconStyle.IconPack &&
-                                        iconStyle.packageName == pack.packageName
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                onIconStyleChange(IconStyle.IconPack(pack.packageName))
-                                                showIconPackDialog = false
-                                            }
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(
-                                                text = pack.label,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                            Text(
-                                                text = pack.packageName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showIconPackDialog = false }) {
-                            Text("Close")
-                        }
-                    }
-                )
-            }
+        OutlinedButton(
+            onClick = onAddGroup,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("+ Add Group")
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
 
-            // True-scale dual-tone wallpaper legibility preview
-            val fgColor = if (textColor == ToneColor.WHITE) Color.White else Color(0xFF111111)
-            val shColor = if (shadowColor == ToneColor.BLACK) {
-                Color.Black.copy(alpha = 0.85f)
-            } else {
-                Color.White.copy(alpha = 0.90f)
-            }
-            val previewShadow = Shadow(
-                color = shColor,
-                offset = Offset(0f, 2f),
-                blurRadius = 6f
+@Composable
+private fun SetupWarningBanner(
+    hasNotifAccess: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (!hasNotifAccess) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (!hasNotifAccess) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val message = if (!hasNotifAccess) {
+        "Notification access required — tap to set up"
+    } else {
+        "Battery setup recommended — tap to review"
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color(0xFF1D2636),
-                                Color(0xFF4B647D),
-                                Color(0xFFD8E0E8)
-                            )
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .padding(
-                        horizontal = size.rowHorizontalPaddingDp.dp,
-                        vertical = (size.rowVerticalPaddingDp + 4f).dp
-                    )
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy((size.rowVerticalPaddingDp * 2f).dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(size.iconSlotDp.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(size.iconSizeDp.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF4CAF50))
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(size.textGapDp.dp))
-                        Text(
-                            text = "Messages",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                color = fgColor,
-                                fontSize = size.labelSp.sp,
-                                fontWeight = FontWeight.Medium,
-                                shadow = previewShadow
-                            )
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(size.iconSlotDp.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(size.iconSizeDp.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF2196F3))
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(size.textGapDp.dp))
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(
-                                (size.notifLineVerticalPaddingDp * 2f).dp
-                            )
-                        ) {
-                            Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append("Alice")
-                                    }
-                                    append("  On my way — see you in 10 mins!")
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(
-                                    color = fgColor,
-                                    fontSize = size.notifSp.sp,
-                                    shadow = previewShadow
-                                )
-                            )
-                            Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                                        append("Team Chat")
-                                    }
-                                    append("  Android 17 build is ready to install")
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(
-                                    color = fgColor,
-                                    fontSize = size.notifSp.sp,
-                                    shadow = previewShadow
-                                )
-                            )
-                        }
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Fix",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -790,15 +644,18 @@ private fun GroupEditorCard(
     onAddAppsClick: () -> Unit,
     onSortAZ: () -> Unit,
     onMoveApp: (from: Int, to: Int) -> Unit,
-    onRemoveApp: (uniqueKey: String) -> Unit
+    onConfigureApp: (AppEntry) -> Unit,
+    onIconClick: (AppEntry) -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -808,59 +665,64 @@ private fun GroupEditorCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = group.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${group.apps.size} app${if (group.apps.size == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(onClick = onRenameClick) {
-                    Text("Rename")
-                }
-                TextButton(onClick = onDeleteGroup) {
-                    Text(
-                        text = "Delete",
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Collapsible icon row",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = if (group.isCollapsible) {
-                            "Quiet apps sit side-by-side; notifying apps pull out automatically"
-                        } else {
-                            "All apps always stacked vertically under each other"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = group.isCollapsible,
-                    onCheckedChange = onToggleCollapsible
+                FilterChip(
+                    selected = group.isCollapsible,
+                    onClick = { onToggleCollapsible(!group.isCollapsible) },
+                    label = { Text("Icon row", maxLines = 1) }
                 )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier
+                            .size(36.dp)
+                            .semantics { contentDescription = "Group options" }
+                    ) {
+                        MoreVertIcon()
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            onClick = {
+                                menuExpanded = false
+                                onRenameClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sort A–Z") },
+                            enabled = group.apps.size > 1,
+                            onClick = {
+                                menuExpanded = false
+                                onSortAZ()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDeleteGroup()
+                            }
+                        )
+                    }
+                }
             }
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
 
             if (group.apps.isEmpty()) {
                 Text(
@@ -881,47 +743,97 @@ private fun GroupEditorCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .clickable { onConfigureApp(app) }
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DragHandleIcon(modifier = appDragHandle)
                         Spacer(modifier = Modifier.width(6.dp))
                         AppIconImage(
                             entry = app,
-                            size = 32.dp,
+                            size = 30.dp,
                             iconStyle = iconStyle,
-                            textColor = textColor
+                            textColor = textColor,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onIconClick(app) }
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = app.cachedLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { onRemoveApp(app.uniqueKey) }) {
-                            Text("Remove")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.displayLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = notificationLimitLabel(app.maxNotifications),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            FilledTonalButton(
+                onClick = onAddAppsClick,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                FilledTonalButton(onClick = onAddAppsClick) {
-                    Text(if (group.apps.isEmpty()) "+ Add Apps" else "Edit Apps (${group.apps.size})")
-                }
-                if (group.apps.size > 1) {
-                    OutlinedButton(onClick = onSortAZ) {
-                        Text("Sort A–Z")
-                    }
-                }
+                Text(if (group.apps.isEmpty()) "+ Add Apps" else "Edit Apps (${group.apps.size})")
             }
         }
+    }
+}
+
+private fun notificationLimitLabel(maxNotifications: Int): String = when (maxNotifications.coerceIn(0, 3)) {
+    0 -> "No notifications"
+    1 -> "Max 1 notification"
+    2 -> "Max 2 notifications"
+    else -> "Max 3 notifications"
+}
+
+@Composable
+private fun MoreVertIcon(modifier: Modifier = Modifier) {
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier = modifier.size(18.dp)) {
+        val radius = 1.6.dp.toPx()
+        val cx = size.width / 2f
+        val step = 5.2.dp.toPx()
+        val cy = size.height / 2f
+        drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy - step))
+        drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy))
+        drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy + step))
+    }
+}
+
+@Composable
+private fun InfoCircleIcon(modifier: Modifier = Modifier) {
+    val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier = modifier.size(22.dp)) {
+        val strokeWidth = 1.6.dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        drawCircle(
+            color = strokeColor,
+            radius = (size.minDimension / 2f) - strokeWidth,
+            center = Offset(cx, cy),
+            style = Stroke(width = strokeWidth)
+        )
+        drawCircle(
+            color = strokeColor,
+            radius = 1.1.dp.toPx(),
+            center = Offset(cx, cy - 4.2.dp.toPx())
+        )
+        drawLine(
+            color = strokeColor,
+            start = Offset(cx, cy - 1.2.dp.toPx()),
+            end = Offset(cx, cy + 4.8.dp.toPx()),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
     }
 }

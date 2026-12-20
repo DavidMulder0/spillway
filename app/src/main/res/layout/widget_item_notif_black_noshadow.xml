@@ -35,7 +35,7 @@
 
         <TextView
             android:id="@+id/notif_line_1"
-            style="@style/WidgetNotif.BlackBlack"
+            style="@style/WidgetNotif.BlackNoShadow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="2dp"
@@ -43,7 +43,7 @@
 
         <TextView
             android:id="@+id/notif_line_2"
-            style="@style/WidgetNotif.BlackBlack"
+            style="@style/WidgetNotif.BlackNoShadow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="2dp"
@@ -52,7 +52,7 @@
 
         <TextView
             android:id="@+id/notif_line_3"
-            style="@style/WidgetNotif.BlackBlack"
+            style="@style/WidgetNotif.BlackNoShadow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="2dp"

@@ -6,6 +6,7 @@ import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
 import com.spillway.model.ToneColor
+import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
 import java.io.File
@@ -29,7 +30,8 @@ class WidgetConfigStoreTest {
             val cfg101 = WidgetConfig(
                 appWidgetId = 101,
                 textColor = ToneColor.BLACK,
-                shadowColor = ToneColor.WHITE,
+                dropShadow = false,
+                background = WidgetBackground.TRANSLUCENT,
                 size = WidgetSize.XL,
                 iconStyle = IconStyle.IconPack("com.example.iconpack"),
                 groups = listOf(
@@ -38,7 +40,7 @@ class WidgetConfigStoreTest {
                         name = "Work",
                         isCollapsible = true,
                         apps = listOf(
-                            AppEntry("com.slack", "com.slack.Main", 0L, "Slack")
+                            AppEntry("com.slack", "com.slack.Main", 0L, "Slack", com.spillway.model.IconOverride("com.example.iconpack", "slack_alt"))
                         )
                     )
                 )
@@ -46,7 +48,8 @@ class WidgetConfigStoreTest {
             val cfg202 = WidgetConfig(
                 appWidgetId = 202,
                 textColor = ToneColor.WHITE,
-                shadowColor = ToneColor.BLACK,
+                dropShadow = true,
+                background = WidgetBackground.OPAQUE,
                 size = WidgetSize.XXS,
                 iconStyle = IconStyle.Monochrome(
                     tint = MonochromeTint.MATERIAL_YOU,
@@ -64,11 +67,13 @@ class WidgetConfigStoreTest {
             assertEquals(cfg101, store.load(101))
             assertEquals(cfg202, store.load(202))
 
-            // Backward compatibility: legacy JSON saved before "size" and "iconStyle" existed defaults cleanly
+            // Backward compatibility: legacy JSON saved before "dropShadow", "background", "size" and "iconStyle" existed defaults cleanly
             File(tempDir, "widget_303.json").writeText(
                 """{"appWidgetId":303,"textColor":"WHITE","shadowColor":"BLACK","groups":[]}"""
             )
             val legacy = store.load(303)
+            assertTrue(legacy.dropShadow)
+            assertEquals(WidgetBackground.TRANSPARENT, legacy.background)
             assertEquals(WidgetSize.M, legacy.size)
             assertEquals(IconStyle.System, legacy.iconStyle)
 

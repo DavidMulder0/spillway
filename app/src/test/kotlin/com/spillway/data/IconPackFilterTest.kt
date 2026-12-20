@@ -27,6 +27,7 @@ class IconPackFilterTest {
         """.trimIndent()
 
         val filter = IconPackFilter.parse(xml)
+        assertEquals(setOf("mail_icon", "short_icon", "mail_duplicate_ignored"), filter.allDrawableNames)
 
         assertEquals(
             "mail_icon",

@@ -10,6 +10,13 @@ enum class ToneColor {
 }
 
 @Serializable
+enum class WidgetBackground(val displayLabel: String) {
+    TRANSPARENT("None"),
+    TRANSLUCENT("Translucent"),
+    OPAQUE("Opaque")
+}
+
+@Serializable
 enum class MonochromeTint(val displayLabel: String) {
     MATCH_TEXT("Match text"),
     MATERIAL_YOU("Material You")
@@ -160,12 +167,33 @@ enum class WidgetSize(
 }
 
 @Serializable
+data class IconOverride(val packPackage: String, val drawableName: String) {
+    val cacheKey: String get() = "ovr:$packPackage/$drawableName"
+}
+
+@Serializable
 data class AppEntry(
     val packageName: String,
     val activityName: String,
     val userSerialNumber: Long = 0L,
-    val cachedLabel: String
+    val cachedLabel: String,
+    val iconOverride: IconOverride? = null,
+    /** User-chosen title shown in the widget; null uses the app's own label. */
+    val customLabel: String? = null,
+    /** Max notification lines shown for this app (0..3). */
+    val maxNotifications: Int = 3
 ) {
+    val displayLabel: String
+        get() = customLabel?.takeIf { it.isNotBlank() } ?: cachedLabel
+
+    /** Fingerprint of row-affecting per-app settings; used in stableIds. */
+    val rowSig: String
+        get() = "$iconSig|${customLabel.orEmpty()}|$maxNotifications"
+
+    /** Identity plus icon override; used in stableIds and bitmap keys. */
+    val iconSig: String
+        get() = iconOverride?.let { "$uniqueKey!${it.cacheKey}" } ?: uniqueKey
+
     /** Unique key across main profile, Work Profile, and Xiaomi Dual Apps. */
     val uniqueKey: String
         get() = "$packageName/$activityName#$userSerialNumber"
@@ -192,7 +220,8 @@ data class AppGroup(
 data class WidgetConfig(
     val appWidgetId: Int,
     val textColor: ToneColor = ToneColor.WHITE,
-    val shadowColor: ToneColor = ToneColor.BLACK,
+    val dropShadow: Boolean = true,
+    val background: WidgetBackground = WidgetBackground.TRANSPARENT,
     val size: WidgetSize = WidgetSize.M,
     val iconStyle: IconStyle = IconStyle.System,
     val groups: List<AppGroup> = emptyList()

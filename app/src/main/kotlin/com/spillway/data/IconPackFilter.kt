@@ -14,7 +14,8 @@ data class IconPackFilter(
     val iconBacks: List<String> = emptyList(),
     val iconMask: String? = null,
     val iconUpon: String? = null,
-    val iconScale: Float = 1f
+    val iconScale: Float = 1f,
+    val allDrawableNames: Set<String> = emptySet()
 ) {
     /**
      * Resolves the best drawable resource name for a given app component.
@@ -80,6 +81,7 @@ data class IconPackFilter(
             var iconMask: String? = null
             var iconUpon: String? = null
             var iconScale = 1f
+            val allNames = sortedSetOf<String>()
 
             for (tagMatch in TAG_REGEX.findAll(stripped)) {
                 val tagName = tagMatch.groupValues[1].lowercase()
@@ -100,6 +102,7 @@ data class IconPackFilter(
                         val drawable = attrs["drawable"] ?: continue
                         val (normalizedKey, pkg) = normalizeRawComponent(rawComponent) ?: continue
                         componentMap.putIfAbsent(normalizedKey, drawable)
+                        allNames.add(drawable)
                         packageFallbackMap.putIfAbsent(pkg, drawable)
                     }
 
@@ -146,7 +149,8 @@ data class IconPackFilter(
                 iconBacks = iconBacks,
                 iconMask = iconMask,
                 iconUpon = iconUpon,
-                iconScale = iconScale
+                iconScale = iconScale,
+                allDrawableNames = allNames
             )
         }
     }

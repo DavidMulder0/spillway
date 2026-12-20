@@ -70,7 +70,7 @@ object WidgetRowBuilder {
         minWidthDp: Int
     ): List<WidgetRow> {
         val rows = ArrayList<WidgetRow>()
-        val styleKey = "${config.size.name}:${config.textColor.name}:${config.shadowColor.name}:${config.iconStyle.cacheKey}"
+        val styleKey = "${config.size.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
 
         if (!hasNotificationAccess) {
             rows += WidgetRow.PermissionWarningRow(
@@ -94,21 +94,21 @@ object WidgetRowBuilder {
             if (!group.isCollapsible) {
                 for ((index, app) in group.apps.withIndex()) {
                     val summary = notifications[app.packageProfileKey]
-                    if (summary != null && summary.topNotifications.isNotEmpty()) {
-                        val notifSig = formatNotificationsSignature(summary)
+                    if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
+                        val notifSig = formatNotificationsSignature(summary, app)
                         val id = stableHash64(
-                            "group:${group.id}:notif:$index:${app.uniqueKey}:$styleKey:$notifSig"
+                            "group:${group.id}:notif:$index:${app.rowSig}:$styleKey:$notifSig"
                         )
                         rows += WidgetRow.NotificationAppRow(
                             stableId = id,
                             groupId = group.id,
                             app = app,
-                            notifications = summary.topNotifications,
+                            notifications = app.visibleNotifications(summary),
                             totalNotificationCount = summary.totalCount
                         )
                     } else {
                         val id = stableHash64(
-                            "group:${group.id}:app:$index:${app.uniqueKey}:$styleKey"
+                            "group:${group.id}:app:$index:${app.rowSig}:$styleKey"
                         )
                         rows += WidgetRow.StandardAppRow(
                             stableId = id,
@@ -125,7 +125,7 @@ object WidgetRowBuilder {
 
                 for ((index, app) in group.apps.withIndex()) {
                     val summary = notifications[app.packageProfileKey]
-                    if (summary != null && summary.topNotifications.isNotEmpty()) {
+                    if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
                         notifyingApps += index to app
                     } else {
                         quietApps += app
@@ -134,15 +134,15 @@ object WidgetRowBuilder {
 
                 for ((index, app) in notifyingApps) {
                     val summary = notifications.getValue(app.packageProfileKey)
-                    val notifSig = formatNotificationsSignature(summary)
+                    val notifSig = formatNotificationsSignature(summary, app)
                     val id = stableHash64(
-                        "group:${group.id}:expanded:$index:${app.uniqueKey}:$styleKey:$notifSig"
+                        "group:${group.id}:expanded:$index:${app.rowSig}:$styleKey:$notifSig"
                     )
                     rows += WidgetRow.NotificationAppRow(
                         stableId = id,
                         groupId = group.id,
                         app = app,
-                        notifications = summary.topNotifications,
+                        notifications = app.visibleNotifications(summary),
                         totalNotificationCount = summary.totalCount
                     )
                 }
@@ -154,7 +154,7 @@ object WidgetRowBuilder {
                     val loneIndex = group.apps.indexOfFirst { it.uniqueKey == loneApp.uniqueKey }
                         .coerceAtLeast(0)
                     val id = stableHash64(
-                        "group:${group.id}:lone_quiet:$loneIndex:${loneApp.uniqueKey}:$styleKey"
+                        "group:${group.id}:lone_quiet:$loneIndex:${loneApp.rowSig}:$styleKey"
                     )
                     rows += WidgetRow.StandardAppRow(
                         stableId = id,
@@ -165,7 +165,7 @@ object WidgetRowBuilder {
                     quietApps.chunked(iconsPerRow).forEachIndexed { chunkIndex, chunk ->
                         // Include the exact apps in this chunk + size so RemoteCollectionItemsAdapter
                         // immediately rebinds whenever an app collapses back into the horizontal row!
-                        val appsSig = chunk.joinToString(",") { it.uniqueKey }
+                        val appsSig = chunk.joinToString(",") { it.iconSig }
                         val id = stableHash64(
                             "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.iconStyle.cacheKey}:$appsSig"
                         )
@@ -183,10 +183,10 @@ object WidgetRowBuilder {
         return rows
     }
 
-    private fun formatNotificationsSignature(summary: AppNotificationSummary): String =
+    private fun formatNotificationsSignature(summary: AppNotificationSummary, app: AppEntry): String =
         buildString {
             append(summary.totalCount)
-            for (n in summary.topNotifications) {
+            for (n in app.visibleNotifications(summary)) {
                 append('|')
                 append(n.sbnKey)
                 append(':')
@@ -207,3 +207,7 @@ object WidgetRowBuilder {
         return if (positive == 0L) 1L else positive
     }
 }
+
+/** Notifications to display for this app, honoring its per-app limit (0 hides them). */
+internal fun AppEntry.visibleNotifications(summary: AppNotificationSummary): List<FilteredNotification> =
+    summary.topNotifications.take(maxNotifications.coerceAtLeast(0))

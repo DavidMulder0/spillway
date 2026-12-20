@@ -60,6 +60,10 @@ object XiaomiPermissionHelper {
         }.getOrDefault(false)
     }
 
+    fun isSamsungDevice(): Boolean =
+        Build.MANUFACTURER.orEmpty().equals("samsung", ignoreCase = true) ||
+            Build.BRAND.orEmpty().equals("samsung", ignoreCase = true)
+
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         val pm = context.getSystemService(PowerManager::class.java) ?: return false
         return pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -136,6 +140,7 @@ fun XiaomiSetupCard(
         mutableStateOf(XiaomiPermissionHelper.isIgnoringBatteryOptimizations(context))
     }
     val isXiaomi = remember { XiaomiPermissionHelper.isXiaomiFamilyDevice(context) }
+    val isSamsung = remember { XiaomiPermissionHelper.isSamsungDevice() }
     var expandedDetails by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -182,6 +187,7 @@ fun XiaomiSetupCard(
                             !hasNotifAccess -> "Notification Access Required"
                             !hasUnrestrictedBattery -> "Background Battery Setup"
                             isXiaomi -> "Permissions & Xiaomi HyperOS Ready"
+                            isSamsung -> "Permissions & Samsung One UI Ready"
                             else -> "Permissions Ready"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -192,6 +198,8 @@ fun XiaomiSetupCard(
                             "Grant Notification Access so Spillway can expand apps with incoming messages."
                         } else if (isXiaomi) {
                             "Enable HyperOS Autostart & No Battery Restrictions so Xiaomi doesn't pause the listener."
+                        } else if (isSamsung) {
+                            "Set battery to Unrestricted and remove Spillway from sleeping apps so One UI doesn't stop the listener."
                         } else {
                             "Notification listener is active."
                         },
@@ -201,13 +209,47 @@ fun XiaomiSetupCard(
 
                 if (allCoreGranted) {
                     TextButton(onClick = { expandedDetails = !expandedDetails }) {
-                        Text(if (expandedDetails) "Hide" else "HyperOS Tips")
+                        Text(if (expandedDetails) "Hide" else if (isSamsung) "One UI Tips" else "HyperOS Tips")
                     }
                 }
             }
 
             AnimatedVisibility(visible = showFullChecklist) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
+                    if (!hasNotifAccess) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "Step 0: Allow restricted settings",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Spillway is installed outside the Play Store, so Android blocks Notification Access (greyed out, \"Restricted setting\"). " +
+                                        "1) Tap 'Open App Info' below. " +
+                                        "2) Tap the ⋮ menu (top right). " +
+                                        "3) Choose 'Allow restricted settings' and confirm with your PIN/fingerprint. " +
+                                        "If ⋮ is missing, first try enabling Notification Access once so the warning appears, then return here." +
+                                        (if (isXiaomi) " On HyperOS you can also find extra toggles under 'Other permissions' in App Info." else "") +
+                                        (if (isSamsung) " On One UI 6.1+, also turn off Settings → Security and privacy → Auto Blocker if installs/permissions are blocked." else ""),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                OutlinedButton(
+                                    onClick = { XiaomiPermissionHelper.openAppDetailsSettings(context) },
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                    Text("Open App Info")
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
                     // 1. Notification Access
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -257,7 +299,11 @@ fun XiaomiSetupCard(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Prevents PowerKeeper from killing live widget updates",
+                                text = if (isSamsung) {
+                                    "App Info → Battery → Unrestricted; also Device care → Battery → Background usage limits: remove Spillway from sleeping/deep sleeping apps"
+                                } else {
+                                    "Prevents PowerKeeper from killing live widget updates (App Info → Battery saver → No restrictions)"
+                                },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -280,8 +326,34 @@ fun XiaomiSetupCard(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 3. Xiaomi HyperOS Background Autostart & App Info
-                    Row(
+                    if (isSamsung && !isXiaomi) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "3. Samsung One UI Sleeping Apps",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Settings → Battery → Background usage limits: turn off 'Put unused apps to sleep' or add Spillway to 'Never sleeping apps'",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(onClick = {
+                                XiaomiPermissionHelper.openAppDetailsSettings(context)
+                            }) {
+                                Text("Open")
+                            }
+                        }
+                    }
+
+                    // 3. OEM-specific background settings
+                    if (isXiaomi || !isSamsung) Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -293,7 +365,7 @@ fun XiaomiSetupCard(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Keep Background Autostart ON & 'Pause app activity if unused' OFF",
+                                text = "Settings → Apps → Manage apps → Spillway: turn Autostart ON, Battery saver 'No restrictions', and open 'Other permissions' to allow 'Display pop-up windows while running in the background' & 'Show on lock screen'. Lock Spillway in Recents.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }

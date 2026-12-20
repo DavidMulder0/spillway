@@ -2,6 +2,7 @@ package com.spillway.widget
 
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
+import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
 import com.spillway.notification.AppNotificationSummary
@@ -235,5 +236,25 @@ class WidgetRowBuilderTest {
         val threeIconsRow = collapsedRows[0] as WidgetRow.CollapsedIconsRow
         assertEquals(listOf(camera, photos, gallery), threeIconsRow.apps)
         assertNotEquals(twoIconsRow.stableId, threeIconsRow.stableId)
+    }
+
+    @Test
+    fun `changing dropShadow or background produces a new stableId so ListView rebinds`() {
+        val base = WidgetConfig(
+            appWidgetId = 55,
+            groups = listOf(AppGroup(id = "g1", name = "Main", apps = listOf(app(1))))
+        )
+        val noShadow = base.copy(dropShadow = false)
+        val translucentBg = base.copy(background = WidgetBackground.TRANSLUCENT)
+        val opaqueBg = base.copy(background = WidgetBackground.OPAQUE)
+
+        val baseId = WidgetRowBuilder.buildRows(base, emptyMap(), true, 300).single().stableId
+        val noShadowId = WidgetRowBuilder.buildRows(noShadow, emptyMap(), true, 300).single().stableId
+        val translucentId = WidgetRowBuilder.buildRows(translucentBg, emptyMap(), true, 300).single().stableId
+        val opaqueId = WidgetRowBuilder.buildRows(opaqueBg, emptyMap(), true, 300).single().stableId
+
+        assertNotEquals(baseId, noShadowId)
+        assertNotEquals(baseId, translucentId)
+        assertNotEquals(translucentId, opaqueId)
     }
 }

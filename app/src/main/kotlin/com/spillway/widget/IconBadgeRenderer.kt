@@ -62,7 +62,7 @@ object IconBadgeRenderer {
             is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:${if (isNight) "D" else "L"}"
             else -> iconStyle.cacheKey
         }
-        val cacheKey = "$styleKey|${entry.uniqueKey}@$sizePx"
+        val cacheKey = "${entry.iconOverride?.cacheKey ?: styleKey}|${entry.uniqueKey}@$sizePx"
 
         val baseBitmap = synchronized(baseIconCache) {
             baseIconCache.get(cacheKey)
@@ -97,6 +97,12 @@ object IconBadgeRenderer {
         textColor: ToneColor,
         isNight: Boolean
     ): Bitmap {
+        entry.iconOverride?.let { ovr ->
+            val d = IconPackRepository.loadDrawableByName(context, ovr.packPackage, ovr.drawableName, densityDpi)
+            if (d != null) {
+                return drawOrFallback(applyProfileBadgeIfNeeded(context, entry, d), entry, sizePx)
+            }
+        }
         return when (iconStyle) {
             is IconStyle.System -> renderSystemIcon(context, entry, sizePx, densityDpi)
             is IconStyle.IconPack -> renderIconPackIcon(

@@ -1,3 +1,35 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
+abstract class GenerateBuildTimestampTask : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+    }
+
+    @TaskAction
+    fun generate() {
+        val timestamp = LocalDateTime.now()
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        val valuesDir = outputDir.get().asFile.resolve("values")
+        valuesDir.mkdirs()
+        valuesDir.resolve("build_timestamp.xml").writeText(
+            """
+            <resources>
+                <string name="build_timestamp" translatable="false">$timestamp</string>
+            </resources>
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -55,6 +87,17 @@ android {
 
 kotlin {
     jvmToolchain(21)
+}
+
+androidComponents {
+    onVariants { variant ->
+        val taskName = "generate${variant.name.replaceFirstChar { it.uppercase() }}BuildTimestamp"
+        val taskProvider = tasks.register<GenerateBuildTimestampTask>(taskName)
+        variant.sources.res?.addGeneratedSourceDirectory(
+            taskProvider,
+            GenerateBuildTimestampTask::outputDir
+        )
+    }
 }
 
 dependencies {

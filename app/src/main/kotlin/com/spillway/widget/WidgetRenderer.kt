@@ -17,6 +17,7 @@ import com.spillway.data.InstalledAppsRepository
 import com.spillway.data.WidgetConfigStore
 import com.spillway.model.AppEntry
 import com.spillway.model.ToneColor
+import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
 import com.spillway.notification.FilteredNotification
@@ -105,6 +106,14 @@ object WidgetRenderer {
         }
 
         val rootViews = RemoteViews(appContext.packageName, R.layout.widget_root)
+        val bgResId = selectBackgroundDrawable(config.background, config.textColor)
+        rootViews.setInt(R.id.widget_root, "setBackgroundResource", bgResId)
+        val rootPadPx = if (config.background == WidgetBackground.TRANSPARENT) {
+            0
+        } else {
+            (4f * appContext.resources.displayMetrics.density).roundToInt()
+        }
+        rootViews.setViewPadding(R.id.widget_root, rootPadPx, rootPadPx, rootPadPx, rootPadPx)
         rootViews.setRemoteAdapter(R.id.widget_list, collectionBuilder.build())
 
         val templateIntent = Intent(appContext, WidgetActionActivity::class.java).apply {
@@ -134,7 +143,7 @@ object WidgetRenderer {
 
         return when (row) {
             is WidgetRow.PermissionWarningRow -> {
-                val layoutId = selectStatusLayout(config.textColor, config.shadowColor)
+                val layoutId = selectStatusLayout(config.textColor, config.dropShadow)
                 RemoteViews(context.packageName, layoutId).apply {
                     applyStatusRowSizing(size, hPadPx, vPadPx)
                     setImageViewResource(R.id.status_icon, R.drawable.ic_warning_amber)
@@ -147,7 +156,7 @@ object WidgetRenderer {
             }
 
             is WidgetRow.EmptyConfigRow -> {
-                val layoutId = selectStatusLayout(config.textColor, config.shadowColor)
+                val layoutId = selectStatusLayout(config.textColor, config.dropShadow)
                 RemoteViews(context.packageName, layoutId).apply {
                     applyStatusRowSizing(size, hPadPx, vPadPx)
                     setImageViewResource(R.id.status_icon, R.drawable.ic_add_apps)
@@ -160,7 +169,7 @@ object WidgetRenderer {
             }
 
             is WidgetRow.StandardAppRow -> {
-                val layoutId = selectAppLayout(config.textColor, config.shadowColor)
+                val layoutId = selectAppLayout(config.textColor, config.dropShadow)
                 val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
                     context = context,
                     entry = row.app,
@@ -168,7 +177,7 @@ object WidgetRenderer {
                     iconStyle = config.iconStyle,
                     textColor = config.textColor
                 )
-                val label = InstalledAppsRepository.resolveCurrentLabel(context, row.app)
+                val label = row.app.customLabel ?: InstalledAppsRepository.resolveCurrentLabel(context, row.app)
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.app_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
                     setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
@@ -193,7 +202,7 @@ object WidgetRenderer {
             }
 
             is WidgetRow.NotificationAppRow -> {
-                val layoutId = selectNotifLayout(config.textColor, config.shadowColor)
+                val layoutId = selectNotifLayout(config.textColor, config.dropShadow)
                 val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
                     context = context,
                     entry = row.app,
@@ -347,30 +356,60 @@ object WidgetRenderer {
         return builder
     }
 
-    private fun selectAppLayout(textColor: ToneColor, shadowColor: ToneColor): Int =
-        when (textColor to shadowColor) {
-            ToneColor.WHITE to ToneColor.BLACK -> R.layout.widget_item_app_white_black
-            ToneColor.WHITE to ToneColor.WHITE -> R.layout.widget_item_app_white_white
-            ToneColor.BLACK to ToneColor.WHITE -> R.layout.widget_item_app_black_white
-            ToneColor.BLACK to ToneColor.BLACK -> R.layout.widget_item_app_black_black
-            else -> R.layout.widget_item_app_white_black
+    private fun selectBackgroundDrawable(background: WidgetBackground, textColor: ToneColor): Int =
+        when (background) {
+            WidgetBackground.TRANSPARENT -> android.R.color.transparent
+            WidgetBackground.TRANSLUCENT -> if (textColor == ToneColor.WHITE) {
+                R.drawable.widget_bg_translucent_dark
+            } else {
+                R.drawable.widget_bg_translucent_light
+            }
+            WidgetBackground.OPAQUE -> if (textColor == ToneColor.WHITE) {
+                R.drawable.widget_bg_opaque_dark
+            } else {
+                R.drawable.widget_bg_opaque_light
+            }
         }
 
-    private fun selectNotifLayout(textColor: ToneColor, shadowColor: ToneColor): Int =
-        when (textColor to shadowColor) {
-            ToneColor.WHITE to ToneColor.BLACK -> R.layout.widget_item_notif_white_black
-            ToneColor.WHITE to ToneColor.WHITE -> R.layout.widget_item_notif_white_white
-            ToneColor.BLACK to ToneColor.WHITE -> R.layout.widget_item_notif_black_white
-            ToneColor.BLACK to ToneColor.BLACK -> R.layout.widget_item_notif_black_black
-            else -> R.layout.widget_item_notif_white_black
+    private fun selectAppLayout(textColor: ToneColor, dropShadow: Boolean): Int =
+        when (textColor) {
+            ToneColor.WHITE -> if (dropShadow) {
+                R.layout.widget_item_app_white_black
+            } else {
+                R.layout.widget_item_app_white_noshadow
+            }
+            ToneColor.BLACK -> if (dropShadow) {
+                R.layout.widget_item_app_black_white
+            } else {
+                R.layout.widget_item_app_black_noshadow
+            }
         }
 
-    private fun selectStatusLayout(textColor: ToneColor, shadowColor: ToneColor): Int =
-        when (textColor to shadowColor) {
-            ToneColor.WHITE to ToneColor.BLACK -> R.layout.widget_item_status_white_black
-            ToneColor.WHITE to ToneColor.WHITE -> R.layout.widget_item_status_white_white
-            ToneColor.BLACK to ToneColor.WHITE -> R.layout.widget_item_status_black_white
-            ToneColor.BLACK to ToneColor.BLACK -> R.layout.widget_item_status_black_black
-            else -> R.layout.widget_item_status_white_black
+    private fun selectNotifLayout(textColor: ToneColor, dropShadow: Boolean): Int =
+        when (textColor) {
+            ToneColor.WHITE -> if (dropShadow) {
+                R.layout.widget_item_notif_white_black
+            } else {
+                R.layout.widget_item_notif_white_noshadow
+            }
+            ToneColor.BLACK -> if (dropShadow) {
+                R.layout.widget_item_notif_black_white
+            } else {
+                R.layout.widget_item_notif_black_noshadow
+            }
+        }
+
+    private fun selectStatusLayout(textColor: ToneColor, dropShadow: Boolean): Int =
+        when (textColor) {
+            ToneColor.WHITE -> if (dropShadow) {
+                R.layout.widget_item_status_white_black
+            } else {
+                R.layout.widget_item_status_white_noshadow
+            }
+            ToneColor.BLACK -> if (dropShadow) {
+                R.layout.widget_item_status_black_white
+            } else {
+                R.layout.widget_item_status_black_noshadow
+            }
         }
 }

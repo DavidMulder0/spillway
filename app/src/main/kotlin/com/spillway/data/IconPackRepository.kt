@@ -131,6 +131,23 @@ object IconPackRepository {
         }.getOrNull()
     }
 
+    fun listPackDrawables(context: Context, packPackage: String): List<String> {
+        val filter = getPackFilter(context, packPackage) ?: return emptyList()
+        return filter.allDrawableNames.toList()
+    }
+
+    fun loadDrawableByName(
+        context: Context,
+        packPackage: String,
+        drawableName: String,
+        densityDpi: Int = context.resources.displayMetrics.densityDpi
+    ): Drawable? {
+        val res = runCatching {
+            context.packageManager.getResourcesForApplication(packPackage)
+        }.getOrNull() ?: return null
+        return loadPackDrawable(res, packPackage, drawableName, densityDpi)
+    }
+
     private fun loadFilterFromAssets(resources: Resources): IconPackFilter? {
         return runCatching {
             resources.assets.open("appfilter.xml").bufferedReader(Charsets.UTF_8).use { reader ->
@@ -156,6 +173,7 @@ object IconPackRepository {
         var iconMask: String? = null
         var iconUpon: String? = null
         var iconScale = 1f
+        val allNames = sortedSetOf<String>()
 
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -168,6 +186,7 @@ object IconPackRepository {
                         if (!comp.isNullOrEmpty() && !drawable.isNullOrEmpty()) {
                             parseComponentPair(comp)?.let { (key, pkg) ->
                                 componentMap.putIfAbsent(key, drawable)
+                                allNames.add(drawable)
                                 packageFallbackMap.putIfAbsent(pkg, drawable)
                             }
                         }
@@ -223,7 +242,8 @@ object IconPackRepository {
             iconBacks = iconBacks,
             iconMask = iconMask,
             iconUpon = iconUpon,
-            iconScale = iconScale
+            iconScale = iconScale,
+            allDrawableNames = allNames
         )
     }
 

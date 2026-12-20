@@ -35,21 +35,17 @@
         <item name="android:shadowRadius">3.5</item>
     </style>
 
-    <!-- Theme Variant 2: White Text + White Drop Shadow -->
-    <style name="WidgetLabel.WhiteWhite" parent="WidgetLabelBase">
+    <!-- Theme Variant 2: White Text, No Drop Shadow -->
+    <style name="WidgetLabel.WhiteNoShadow" parent="WidgetLabelBase">
         <item name="android:textColor">#FFFFFFFF</item>
-        <item name="android:shadowColor">#B3FFFFFF</item>
-        <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">1</item>
-        <item name="android:shadowRadius">3.5</item>
+        <item name="android:shadowColor">#00000000</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
-    <style name="WidgetNotif.WhiteWhite" parent="WidgetNotifBase">
+    <style name="WidgetNotif.WhiteNoShadow" parent="WidgetNotifBase">
         <item name="android:textColor">#F5FFFFFF</item>
-        <item name="android:shadowColor">#B3FFFFFF</item>
-        <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">1</item>
-        <item name="android:shadowRadius">3.5</item>
+        <item name="android:shadowColor">#00000000</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
     <!-- Theme Variant 3: Black Text + White Drop Shadow -->
@@ -69,20 +65,16 @@
         <item name="android:shadowRadius">3.5</item>
     </style>
 
-    <!-- Theme Variant 4: Black Text + Black Drop Shadow -->
-    <style name="WidgetLabel.BlackBlack" parent="WidgetLabelBase">
+    <!-- Theme Variant 4: Black Text, No Drop Shadow -->
+    <style name="WidgetLabel.BlackNoShadow" parent="WidgetLabelBase">
         <item name="android:textColor">#FF111111</item>
-        <item name="android:shadowColor">#73000000</item>
-        <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">1</item>
-        <item name="android:shadowRadius">3.0</item>
+        <item name="android:shadowColor">#00000000</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 
-    <style name="WidgetNotif.BlackBlack" parent="WidgetNotifBase">
+    <style name="WidgetNotif.BlackNoShadow" parent="WidgetNotifBase">
         <item name="android:textColor">#F2111111</item>
-        <item name="android:shadowColor">#73000000</item>
-        <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">1</item>
-        <item name="android:shadowRadius">3.0</item>
+        <item name="android:shadowColor">#00000000</item>
+        <item name="android:shadowRadius">0</item>
     </style>
 </resources>

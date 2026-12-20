@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/app_row_root"
+    android:id="@+id/status_row_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
@@ -11,21 +11,21 @@
     android:paddingBottom="4dp">
 
     <FrameLayout
-        android:id="@+id/icon_box"
+        android:id="@+id/status_icon_box"
         android:layout_width="44dp"
         android:layout_height="44dp">
         <ImageView
-            android:id="@+id/app_icon"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:id="@+id/status_icon"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:layout_gravity="center"
             android:contentDescription="@null"
             android:scaleType="fitCenter" />
     </FrameLayout>
 
     <TextView
-        android:id="@+id/app_label"
-        style="@style/WidgetLabel.BlackBlack"
+        android:id="@+id/status_label"
+        style="@style/WidgetNotif.WhiteNoShadow"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"

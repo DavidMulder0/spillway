@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.spillway.data.WidgetConfigStore
 import com.spillway.notification.NotificationRepository
 import com.spillway.notification.SpillwayNotificationService
+import com.spillway.ui.components.AppVersionFooter
+import com.spillway.ui.components.PrivacyStatementCard
 import com.spillway.ui.editor.WidgetEditorScreen
 import com.spillway.ui.theme.SpillwayTheme
 import com.spillway.ui.xiaomi.XiaomiSetupCard
@@ -270,6 +272,10 @@ private fun WidgetsDashboardScreen(
                     }
                 }
             }
+
+            PrivacyStatementCard()
+
+            AppVersionFooter()
         }
     }
 }

@@ -4,4 +4,16 @@
     <string name="notification_listener_label">Spillway Widget Notifications</string>
     <string name="widget_permission_missing">Notification access disabled — Tap to enable</string>
     <string name="widget_empty_config">Tap to add groups &amp; apps in Spillway</string>
+    <string name="privacy_title">Privacy Statement</string>
+    <string name="privacy_summary">100% offline · No internet permission · No data collected</string>
+    <string name="privacy_intro">Spillway is designed to work completely offline on your device. It does not connect to the internet whatsoever—in fact, the Android INTERNET permission is not requested and is explicitly stripped from the app manifest so Spillway cannot access the network.</string>
+    <string name="privacy_point_no_collection_title">No data collection:</string>
+    <string name="privacy_point_no_collection_body">Spillway does not collect, store externally, share, or sell any personal data, usage metrics, or device identifiers. There are no accounts, ads, analytics, trackers, or crash-reporting services.</string>
+    <string name="privacy_point_no_processing_title">No external processing:</string>
+    <string name="privacy_point_no_processing_body">No processing of your data is performed on any server or third-party service. All app behavior runs strictly locally on your device.</string>
+    <string name="privacy_point_notifications_title">Notifications stay in memory:</string>
+    <string name="privacy_point_notifications_body">When you grant Notification Access, Spillway reads active notifications solely to display them in your home screen widget and open or dismiss them when tapped. Notification content is held temporarily in memory only—never saved to disk and never transmitted off your device.</string>
+    <string name="privacy_point_local_config_title">Local configuration only:</string>
+    <string name="privacy_point_local_config_body">Your widget settings (selected apps, groups, layout, and appearance) are stored solely in Spillway\'s private local app storage on your device.</string>
+    <string name="version_label">Version %1$s · built %2$s</string>
 </resources>

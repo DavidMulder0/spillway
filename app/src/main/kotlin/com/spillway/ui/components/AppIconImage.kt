@@ -36,6 +36,7 @@ fun AppIconImage(
     val imageBitmapState = produceState<ImageBitmap?>(
         initialValue = null,
         entry.uniqueKey,
+        entry.iconOverride,
         iconStyle,
         textColor
     ) {
