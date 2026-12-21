@@ -44,3 +44,4 @@ Read the relevant reference doc in `.agents/docs/` before modifying widget rende
 - [Architecture & Package Map](.agents/docs/architecture.md) — End-to-end component responsibilities, data persistence, and package layout.
 - [Widget Layout, Partial Collapse & XXS–XXL Sizing](.agents/docs/widget-layout-and-sizing.md) — Horizontal grid math, `XXS`–`XXL` sizing metrics, themed XML layouts, icon bitmap caching, and `stableId` rules.
 - [Notifications, BAL Deep-Links & Xiaomi HyperOS](.agents/docs/notifications-and-xiaomi-hyperos.md) — Strict smart filtering rules, `0ms` optimistic dismissal + tombstones, Dual Apps/Work Profile isolation, and HyperOS / Play Protect quirks.
+- [App Icon & Asset Workflow](.agents/docs/app-icon-and-assets.md) — Adaptive icon layers, framing/viewport opacity checks, gradient background colors, legacy webp status, and macOS asset tooling quirks.

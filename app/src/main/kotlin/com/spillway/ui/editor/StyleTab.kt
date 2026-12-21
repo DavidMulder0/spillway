@@ -48,16 +48,19 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spillway.data.IconPackInfo
 import com.spillway.model.AppEntry
+import com.spillway.model.AppLabelVisibility
 import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
 import com.spillway.model.ToneColor
+import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetSize
 import com.spillway.ui.components.AppIconImage
@@ -69,12 +72,16 @@ internal fun StyleTab(
     dropShadow: Boolean,
     background: WidgetBackground,
     size: WidgetSize,
+    alignment: WidgetAlignment,
+    appLabelVisibility: AppLabelVisibility,
     iconStyle: IconStyle,
     installedIconPacks: List<IconPackInfo>,
     onTextColorChange: (ToneColor) -> Unit,
     onDropShadowChange: (Boolean) -> Unit,
     onBackgroundChange: (WidgetBackground) -> Unit,
     onSizeChange: (WidgetSize) -> Unit,
+    onAlignmentChange: (WidgetAlignment) -> Unit,
+    onAppLabelVisibilityChange: (AppLabelVisibility) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -94,6 +101,8 @@ internal fun StyleTab(
                 dropShadow = dropShadow,
                 background = background,
                 size = size,
+                alignment = alignment,
+                appLabelVisibility = appLabelVisibility,
                 iconStyle = iconStyle
             )
         }
@@ -172,6 +181,84 @@ internal fun StyleTab(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Layout card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Layout",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Alignment",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WidgetAlignment.entries.forEach { option ->
+                                FilterChip(
+                                    selected = alignment == option,
+                                    onClick = { onAlignmentChange(option) },
+                                    label = { Text(option.displayLabel) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "App names",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = when (appLabelVisibility) {
+                                AppLabelVisibility.NO_NOTIFICATIONS ->
+                                    "Show names beside icons when an app has no notifications"
+                                AppLabelVisibility.NEVER ->
+                                    "Hide app names completely (icons only)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AppLabelVisibility.entries.forEach { option ->
+                                FilterChip(
+                                    selected = appLabelVisibility == option,
+                                    onClick = { onAppLabelVisibilityChange(option) },
+                                    label = {
+                                        Text(
+                                            text = option.displayLabel,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -454,8 +541,13 @@ private fun WidgetLegibilityPreview(
     dropShadow: Boolean,
     background: WidgetBackground,
     size: WidgetSize,
+    alignment: WidgetAlignment,
+    appLabelVisibility: AppLabelVisibility,
     iconStyle: IconStyle
 ) {
+    val isRightAligned = alignment == WidgetAlignment.RIGHT
+    val showAppLabel = appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+    val previewTextAlign = if (isRightAligned) TextAlign.End else TextAlign.Start
     val fgColor = if (textColor == ToneColor.WHITE) Color.White else Color(0xFF111111)
     val previewShadow = if (dropShadow) {
         val shColor = if (textColor == ToneColor.WHITE) {
@@ -529,66 +621,112 @@ private fun WidgetLegibilityPreview(
                     horizontal = size.rowHorizontalPaddingDp.dp,
                     vertical = (size.rowVerticalPaddingDp + 4f).dp
                 ),
+            horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy((size.rowVerticalPaddingDp * 2f).dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(size.iconSlotDp.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (messagesEntry != null) {
-                        AppIconImage(
-                            entry = messagesEntry,
-                            size = size.iconSizeDp.dp,
-                            iconStyle = iconStyle,
-                            textColor = textColor
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(size.iconSizeDp.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF4CAF50))
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start
+            ) {
+                if (!isRightAligned) {
+                    Box(
+                        modifier = Modifier.size(size.iconSlotDp.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (messagesEntry != null) {
+                            AppIconImage(
+                                entry = messagesEntry,
+                                size = size.iconSizeDp.dp,
+                                iconStyle = iconStyle,
+                                textColor = textColor
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(size.iconSizeDp.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF4CAF50))
+                            )
+                        }
+                    }
+                    if (showAppLabel) {
+                        Spacer(modifier = Modifier.width(size.textGapDp.dp))
                     }
                 }
-                Spacer(modifier = Modifier.width(size.textGapDp.dp))
-                Text(
-                    text = "Messages",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        color = fgColor,
-                        fontSize = size.labelSp.sp,
-                        fontWeight = FontWeight.Medium,
-                        shadow = previewShadow
+                if (showAppLabel) {
+                    Text(
+                        text = "Messages",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                        style = TextStyle(
+                            color = fgColor,
+                            fontSize = size.labelSp.sp,
+                            fontWeight = FontWeight.Medium,
+                            shadow = previewShadow,
+                            textAlign = previewTextAlign
+                        )
                     )
-                )
+                }
+                if (isRightAligned) {
+                    if (showAppLabel) {
+                        Spacer(modifier = Modifier.width(size.textGapDp.dp))
+                    }
+                    Box(
+                        modifier = Modifier.size(size.iconSlotDp.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (messagesEntry != null) {
+                            AppIconImage(
+                                entry = messagesEntry,
+                                size = size.iconSizeDp.dp,
+                                iconStyle = iconStyle,
+                                textColor = textColor
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(size.iconSizeDp.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF4CAF50))
+                            )
+                        }
+                    }
+                }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(size.iconSlotDp.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (whatsAppEntry != null) {
-                        AppIconImage(
-                            entry = whatsAppEntry,
-                            size = size.iconSizeDp.dp,
-                            iconStyle = iconStyle,
-                            textColor = textColor
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(size.iconSizeDp.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF2196F3))
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start
+            ) {
+                if (!isRightAligned) {
+                    Box(
+                        modifier = Modifier.size(size.iconSlotDp.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (whatsAppEntry != null) {
+                            AppIconImage(
+                                entry = whatsAppEntry,
+                                size = size.iconSizeDp.dp,
+                                iconStyle = iconStyle,
+                                textColor = textColor
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(size.iconSizeDp.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2196F3))
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.width(size.textGapDp.dp))
                 }
-                Spacer(modifier = Modifier.width(size.textGapDp.dp))
                 Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(
                         (size.notifLineVerticalPaddingDp * 2f).dp
                     )
@@ -605,7 +743,8 @@ private fun WidgetLegibilityPreview(
                         style = TextStyle(
                             color = fgColor,
                             fontSize = size.notifSp.sp,
-                            shadow = previewShadow
+                            shadow = previewShadow,
+                            textAlign = previewTextAlign
                         )
                     )
                     Text(
@@ -620,9 +759,33 @@ private fun WidgetLegibilityPreview(
                         style = TextStyle(
                             color = fgColor,
                             fontSize = size.notifSp.sp,
-                            shadow = previewShadow
+                            shadow = previewShadow,
+                            textAlign = previewTextAlign
                         )
                     )
+                }
+                if (isRightAligned) {
+                    Spacer(modifier = Modifier.width(size.textGapDp.dp))
+                    Box(
+                        modifier = Modifier.size(size.iconSlotDp.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (whatsAppEntry != null) {
+                            AppIconImage(
+                                entry = whatsAppEntry,
+                                size = size.iconSizeDp.dp,
+                                iconStyle = iconStyle,
+                                textColor = textColor
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(size.iconSizeDp.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2196F3))
+                            )
+                        }
+                    }
                 }
             }
         }

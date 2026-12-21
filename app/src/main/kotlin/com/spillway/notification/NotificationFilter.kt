@@ -64,7 +64,7 @@ data class AppNotificationSummary(
 
 object NotificationFilter {
 
-    const val MAX_VISIBLE_PER_APP = 3
+    const val MAX_VISIBLE_PER_APP = 10
     private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun filterAndSummarize(

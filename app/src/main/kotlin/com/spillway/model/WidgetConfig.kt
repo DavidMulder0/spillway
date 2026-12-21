@@ -17,6 +17,18 @@ enum class WidgetBackground(val displayLabel: String) {
 }
 
 @Serializable
+enum class WidgetAlignment(val displayLabel: String) {
+    LEFT("Left"),
+    RIGHT("Right")
+}
+
+@Serializable
+enum class AppLabelVisibility(val displayLabel: String) {
+    NO_NOTIFICATIONS("When no notifications"),
+    NEVER("Never")
+}
+
+@Serializable
 enum class MonochromeTint(val displayLabel: String) {
     MATCH_TEXT("Match text"),
     MATERIAL_YOU("Material You")
@@ -180,7 +192,7 @@ data class AppEntry(
     val iconOverride: IconOverride? = null,
     /** User-chosen title shown in the widget; null uses the app's own label. */
     val customLabel: String? = null,
-    /** Max notification lines shown for this app (0..3). */
+    /** Max notification lines shown for this app (0..10). */
     val maxNotifications: Int = 3
 ) {
     val displayLabel: String
@@ -209,12 +221,27 @@ data class PackageProfileKey(
 )
 
 @Serializable
+enum class NetworkCondition(val displayLabel: String, val shortLabel: String) {
+    WIFI("Wi-Fi", "Wi-Fi"),
+    MOBILE_DATA("Mobile data", "Mobile"),
+    NO_INTERNET("No internet", "Offline")
+}
+
+@Serializable
 data class AppGroup(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val isCollapsible: Boolean = false,
+    val visibleOnNetworks: Set<NetworkCondition> = emptySet(),
     val apps: List<AppEntry> = emptyList()
-)
+) {
+    /** True when the group is restricted to a strict subset of network conditions. */
+    val hasNetworkFilter: Boolean
+        get() = visibleOnNetworks.isNotEmpty() && visibleOnNetworks.size < NetworkCondition.entries.size
+
+    fun isVisibleOn(condition: NetworkCondition): Boolean =
+        !hasNetworkFilter || condition in visibleOnNetworks
+}
 
 @Serializable
 data class WidgetConfig(
@@ -223,6 +250,8 @@ data class WidgetConfig(
     val dropShadow: Boolean = true,
     val background: WidgetBackground = WidgetBackground.TRANSPARENT,
     val size: WidgetSize = WidgetSize.M,
+    val alignment: WidgetAlignment = WidgetAlignment.LEFT,
+    val appLabelVisibility: AppLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS,
     val iconStyle: IconStyle = IconStyle.System,
     val groups: List<AppGroup> = emptyList()
 ) {

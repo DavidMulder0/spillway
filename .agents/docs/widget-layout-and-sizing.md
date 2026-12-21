@@ -7,7 +7,7 @@ Every row in the widget shares a strict left vertical icon axis so vertical app 
 - **Outer row padding**: `paddingStart = rowHorizontalPaddingDp`, `paddingEnd = rowHorizontalPaddingDp`, `paddingTop = rowVerticalPaddingDp`, `paddingBottom = rowVerticalPaddingDp`.
 - **Primary left icon slot**: `iconSlotDp × iconSlotDp` `FrameLayout` containing a centered `iconSizeDp × iconSizeDp` `ImageView`.
 - **Text column offset**: `marginStart = textGapDp` on both `app_label` (in `StandardAppRow`) and `notif_text_column` (in `NotificationAppRow`), so app labels and stacked notification titles always start on the exact same vertical x-coordinate.
-- **Notification vertical centering**: In `widget_item_notif_*.xml`, both `icon_touch_target` and `notif_text_column` use `android:layout_gravity="center_vertical"`. Unused lines (`notif_line_2`, `notif_line_3`) are set to `View.GONE`, automatically centering the app icon beside 1, 2, or 3 single-line notifications.
+- **Notification vertical centering**: In `widget_item_notif_*.xml`, both `icon_touch_target` and `notif_text_column` use `android:layout_gravity="center_vertical"`. Unused lines (`notif_line_2`..`notif_line_10`) are set to `View.GONE`, automatically centering the app icon beside 1–10 single-line notifications.
 - **Invisible groups**: Groups have no headers, no dividers, and zero extra vertical margin/padding between adjacent groups.
 
 ---

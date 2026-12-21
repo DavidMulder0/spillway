@@ -59,6 +59,69 @@
             android:paddingBottom="2dp"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/notif_line_4"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_5"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_6"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_7"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_8"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_9"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/notif_line_10"
+            style="@style/WidgetNotif.BlackWhite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
     </LinearLayout>
 
 </LinearLayout>

@@ -5,6 +5,16 @@
     android:layout_height="match_parent"
     android:background="@android:color/transparent">
 
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@android:color/transparent"
+        android:visibility="gone" />
+
     <ListView
         android:id="@+id/widget_list"
         android:layout_width="match_parent"

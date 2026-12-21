@@ -2,11 +2,18 @@ package com.spillway.widget
 
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
+import com.spillway.model.AppLabelVisibility
+import com.spillway.model.IconStyle
+import com.spillway.model.MonochromeTint
+import com.spillway.model.NetworkCondition
+import com.spillway.model.ToneColor
+import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
 import com.spillway.notification.AppNotificationSummary
 import com.spillway.notification.FilteredNotification
+import com.spillway.notification.NotificationFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -32,7 +39,7 @@ class WidgetRowBuilderTest {
             )
         }.reversed()
         return AppNotificationSummary(
-            topNotifications = items.take(3),
+            topNotifications = items.take(NotificationFilter.MAX_VISIBLE_PER_APP),
             totalCount = count
         )
     }
@@ -256,5 +263,171 @@ class WidgetRowBuilderTest {
         assertNotEquals(baseId, noShadowId)
         assertNotEquals(baseId, translucentId)
         assertNotEquals(translucentId, opaqueId)
+    }
+
+    @Test
+    fun `changing textColor on collapsed monochrome row produces a new stableId so ListView rebinds tint`() {
+        val base = WidgetConfig(
+            appWidgetId = 56,
+            textColor = ToneColor.WHITE,
+            iconStyle = IconStyle.Monochrome(tint = MonochromeTint.MATCH_TEXT),
+            groups = listOf(
+                AppGroup(
+                    id = "tools",
+                    name = "Tools",
+                    isCollapsible = true,
+                    apps = listOf(app(1), app(2))
+                )
+            )
+        )
+        val darkText = base.copy(textColor = ToneColor.BLACK)
+
+        val whiteRow = WidgetRowBuilder.buildRows(base, emptyMap(), true, 300).single() as WidgetRow.CollapsedIconsRow
+        val blackRow = WidgetRowBuilder.buildRows(darkText, emptyMap(), true, 300).single() as WidgetRow.CollapsedIconsRow
+
+        assertNotEquals(whiteRow.stableId, blackRow.stableId)
+    }
+
+    @Test
+    fun `toggling alignment changes stableIds for all row types and preserves collapsed row LTR order`() {
+        val a1 = app(1)
+        val a2 = app(2)
+        val a3 = app(3)
+        val a4 = app(4)
+        val base = WidgetConfig(
+            appWidgetId = 57,
+            alignment = WidgetAlignment.LEFT,
+            groups = listOf(
+                AppGroup(id = "main", name = "Main", isCollapsible = false, apps = listOf(a1, a2)),
+                AppGroup(id = "tools", name = "Tools", isCollapsible = true, apps = listOf(a3, a4))
+            )
+        )
+        val rightAligned = base.copy(alignment = WidgetAlignment.RIGHT)
+        val notifs = mapOf(a2.packageProfileKey to notifSummary(2))
+
+        val leftRows = WidgetRowBuilder.buildRows(base, notifs, hasNotificationAccess = false, minWidthDp = 300)
+        val rightRows = WidgetRowBuilder.buildRows(rightAligned, notifs, hasNotificationAccess = false, minWidthDp = 300)
+
+        assertEquals(4, leftRows.size)
+        assertEquals(4, rightRows.size)
+        for (i in leftRows.indices) {
+            assertNotEquals("Row $i stableId should change on alignment toggle", leftRows[i].stableId, rightRows[i].stableId)
+        }
+        val rightCollapsed = rightRows.last() as WidgetRow.CollapsedIconsRow
+        assertEquals(listOf(a3, a4), rightCollapsed.apps)
+    }
+
+    @Test
+    fun `changing appLabelVisibility changes stableId on StandardAppRow so ListView rebinds`() {
+        val base = WidgetConfig(
+            appWidgetId = 58,
+            appLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS,
+            groups = listOf(AppGroup(id = "g1", name = "Main", apps = listOf(app(1))))
+        )
+        val hidden = base.copy(appLabelVisibility = AppLabelVisibility.NEVER)
+
+        val baseId = WidgetRowBuilder.buildRows(base, emptyMap(), true, 300).single().stableId
+        val hiddenId = WidgetRowBuilder.buildRows(hidden, emptyMap(), true, 300).single().stableId
+
+        assertNotEquals(baseId, hiddenId)
+    }
+
+    @Test
+    fun `group with empty visibleOnNetworks shows on all network conditions`() {
+        val config = WidgetConfig(
+            appWidgetId = 60,
+            groups = listOf(AppGroup(id = "g1", name = "Always", apps = listOf(app(1))))
+        )
+
+        for (condition in NetworkCondition.entries) {
+            val rows = WidgetRowBuilder.buildRows(
+                config = config,
+                notifications = emptyMap(),
+                hasNotificationAccess = true,
+                minWidthDp = 300,
+                networkCondition = condition
+            )
+            assertEquals(1, rows.size)
+        }
+    }
+
+    @Test
+    fun `group restricted to WIFI hides completely including active notifications on MOBILE_DATA and NO_INTERNET`() {
+        val a1 = app(1)
+        val a2 = app(2)
+        val config = WidgetConfig(
+            appWidgetId = 61,
+            groups = listOf(
+                AppGroup(
+                    id = "wifi_group",
+                    name = "Home",
+                    visibleOnNetworks = setOf(NetworkCondition.WIFI),
+                    apps = listOf(a1)
+                ),
+                AppGroup(
+                    id = "online_group",
+                    name = "Online",
+                    isCollapsible = true,
+                    visibleOnNetworks = setOf(NetworkCondition.WIFI, NetworkCondition.MOBILE_DATA),
+                    apps = listOf(a2, app(3))
+                )
+            )
+        )
+        val notifs = mapOf(a1.packageProfileKey to notifSummary(2))
+
+        val wifiRows = WidgetRowBuilder.buildRows(config, notifs, true, 300, NetworkCondition.WIFI)
+        assertEquals(2, wifiRows.size)
+        assertTrue(wifiRows[0] is WidgetRow.NotificationAppRow)
+        assertTrue(wifiRows[1] is WidgetRow.CollapsedIconsRow)
+
+        val mobileRows = WidgetRowBuilder.buildRows(config, notifs, true, 300, NetworkCondition.MOBILE_DATA)
+        assertEquals(1, mobileRows.size)
+        assertTrue(mobileRows[0] is WidgetRow.CollapsedIconsRow)
+
+        val offlineRows = WidgetRowBuilder.buildRows(config, notifs, true, 300, NetworkCondition.NO_INTERNET)
+        assertTrue(offlineRows.isEmpty())
+    }
+
+    @Test
+    fun `respects per-app maxNotifications up to 10 while defaulting to 3 and updates stableId on 10th notification change`() {
+        val defaultApp = app(1)
+        val tenNotifApp = app(2).copy(maxNotifications = 10)
+        val config = WidgetConfig(
+            appWidgetId = 62,
+            groups = listOf(AppGroup(id = "g1", name = "Main", apps = listOf(defaultApp, tenNotifApp)))
+        )
+
+        val summary12 = notifSummary(12)
+        val rows = WidgetRowBuilder.buildRows(
+            config = config,
+            notifications = mapOf(
+                defaultApp.packageProfileKey to summary12,
+                tenNotifApp.packageProfileKey to summary12
+            ),
+            hasNotificationAccess = true,
+            minWidthDp = 320
+        )
+
+        val defaultRow = rows[0] as WidgetRow.NotificationAppRow
+        val tenRow = rows[1] as WidgetRow.NotificationAppRow
+        assertEquals(3, defaultRow.notifications.size)
+        assertEquals(12, defaultRow.totalNotificationCount)
+        assertEquals(10, tenRow.notifications.size)
+        assertEquals(12, tenRow.totalNotificationCount)
+
+        // Mutating the 10th visible notification must produce a new stableId
+        val mutatedItems = summary12.allNotifications.toMutableList().apply {
+            this[9] = this[9].copy(body = "Changed tenth body")
+        }
+        val mutatedRows = WidgetRowBuilder.buildRows(
+            config = config,
+            notifications = mapOf(
+                defaultApp.packageProfileKey to summary12,
+                tenNotifApp.packageProfileKey to AppNotificationSummary(allNotifications = mutatedItems)
+            ),
+            hasNotificationAccess = true,
+            minWidthDp = 320
+        )
+        assertNotEquals(tenRow.stableId, (mutatedRows[1] as WidgetRow.NotificationAppRow).stableId)
     }
 }

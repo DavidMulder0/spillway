@@ -43,6 +43,12 @@ object IconPackRepository {
         }
     }
 
+    fun clearCacheForPackage(packageName: String) {
+        synchronized(filterCache) {
+            filterCache.remove(packageName)
+        }
+    }
+
     suspend fun loadInstalledIconPacks(context: Context): List<IconPackInfo> =
         withContext(Dispatchers.IO) {
             val pm = context.applicationContext.packageManager

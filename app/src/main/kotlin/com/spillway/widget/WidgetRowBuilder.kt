@@ -1,6 +1,7 @@
 package com.spillway.widget
 
 import com.spillway.model.AppEntry
+import com.spillway.model.NetworkCondition
 import com.spillway.model.PackageProfileKey
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
@@ -67,10 +68,11 @@ object WidgetRowBuilder {
         config: WidgetConfig,
         notifications: Map<PackageProfileKey, AppNotificationSummary>,
         hasNotificationAccess: Boolean,
-        minWidthDp: Int
+        minWidthDp: Int,
+        networkCondition: NetworkCondition = NetworkCondition.WIFI
     ): List<WidgetRow> {
         val rows = ArrayList<WidgetRow>()
-        val styleKey = "${config.size.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
+        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
 
         if (!hasNotificationAccess) {
             rows += WidgetRow.PermissionWarningRow(
@@ -90,6 +92,7 @@ object WidgetRowBuilder {
 
         for (group in config.groups) {
             if (group.apps.isEmpty()) continue
+            if (!group.isVisibleOn(networkCondition)) continue
 
             if (!group.isCollapsible) {
                 for ((index, app) in group.apps.withIndex()) {
@@ -167,7 +170,7 @@ object WidgetRowBuilder {
                         // immediately rebinds whenever an app collapses back into the horizontal row!
                         val appsSig = chunk.joinToString(",") { it.iconSig }
                         val id = stableHash64(
-                            "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.iconStyle.cacheKey}:$appsSig"
+                            "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.alignment.name}:${config.textColor.name}:${config.iconStyle.cacheKey}:$appsSig"
                         )
                         rows += WidgetRow.CollapsedIconsRow(
                             stableId = id,

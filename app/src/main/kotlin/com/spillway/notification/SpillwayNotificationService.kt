@@ -1,10 +1,21 @@
 package com.spillway.notification
 
 import android.app.Notification
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.UserManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.spillway.model.NetworkCondition
+import com.spillway.model.PackageProfileKey
+import com.spillway.network.NetworkStateMonitor
 import com.spillway.widget.WidgetRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +30,48 @@ class SpillwayNotificationService : NotificationListenerService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var trailingSyncJob: Job? = null
 
+    private val pendingScreenOnLock = Any()
+    private val pendingScreenOnPackages = HashSet<PackageProfileKey>()
+    private var pendingNetworkRefresh = false
+    private var screenOnReceiverRegistered = false
+
+    private var networkCallbackRegistered = false
+    private var networkChangeJob: Job? = null
+
+    @Volatile
+    private var lastNetworkCondition: NetworkCondition? = null
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            scheduleNetworkConditionCheck()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            scheduleNetworkConditionCheck()
+        }
+
+        override fun onLost(network: Network) {
+            scheduleNetworkConditionCheck()
+        }
+    }
+
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_ON) return
+            serviceScope.launch {
+                flushPendingScreenOnUpdates()
+            }
+        }
+    }
+
     @Volatile
     private var lastSyncElapsedMs: Long = 0L
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
+        registerScreenOnReceiver()
+        registerNetworkCallback()
 
         val pendingDismissals = NotificationRepository.drainPendingDismissals()
         for (key in pendingDismissals) {
@@ -35,6 +82,8 @@ class SpillwayNotificationService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        unregisterNetworkCallback()
+        unregisterScreenOnReceiver()
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -42,6 +91,12 @@ class SpillwayNotificationService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        unregisterNetworkCallback()
+        unregisterScreenOnReceiver()
+        synchronized(pendingScreenOnLock) {
+            pendingScreenOnPackages.clear()
+            pendingNetworkRefresh = false
+        }
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -50,6 +105,12 @@ class SpillwayNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
+        if (sbn != null) {
+            val configuredPackages = WidgetRenderer.getConfiguredPackageNames(applicationContext)
+            if (sbn.packageName !in configuredPackages) {
+                return
+            }
+        }
         triggerLeadingEdgeOrCoalescedSync(rankingMap)
     }
 
@@ -58,6 +119,15 @@ class SpillwayNotificationService : NotificationListenerService() {
         rankingMap: RankingMap?,
         reason: Int
     ) {
+        if (sbn != null) {
+            val configuredPackages = WidgetRenderer.getConfiguredPackageNames(applicationContext)
+            val currentlyShown = NotificationRepository.summaries.value.keys.any {
+                it.packageName == sbn.packageName
+            }
+            if (sbn.packageName !in configuredPackages && !currentlyShown) {
+                return
+            }
+        }
         // Removals always execute immediately with 0ms timer delay so Xiaomi HyperOS
         // background cgroup freezing never traps a delayed coroutine before the widget collapses.
         trailingSyncJob?.cancel()
@@ -67,6 +137,9 @@ class SpillwayNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        if (WidgetRenderer.getConfiguredPackageNames(applicationContext).isEmpty()) {
+            return
+        }
         triggerLeadingEdgeOrCoalescedSync(rankingMap)
     }
 
@@ -99,36 +172,153 @@ class SpillwayNotificationService : NotificationListenerService() {
     private fun performSync(providedRanking: RankingMap?) {
         lastSyncElapsedMs = SystemClock.elapsedRealtime()
 
-        val sbns: Array<StatusBarNotification> = runCatching {
-            activeNotifications ?: emptyArray()
-        }.getOrDefault(emptyArray())
+        val configuredPackages = WidgetRenderer.getConfiguredPackageNames(applicationContext)
+        val summaries: Map<PackageProfileKey, AppNotificationSummary>
+        val targets: Map<String, NotificationActionTarget>
 
-        val rankingMap: RankingMap? = providedRanking ?: runCatching { currentRanking }.getOrNull()
-        val userManager = getSystemService(UserManager::class.java)
+        if (configuredPackages.isEmpty()) {
+            summaries = emptyMap()
+            targets = emptyMap()
+        } else {
+            val sbns: Array<StatusBarNotification> = runCatching {
+                activeNotifications ?: emptyArray()
+            }.getOrDefault(emptyArray())
 
-        val candidates = ArrayList<RawNotificationCandidate>(sbns.size)
-        val targets = HashMap<String, NotificationActionTarget>(sbns.size)
+            val rankingMap: RankingMap? = providedRanking ?: runCatching { currentRanking }.getOrNull()
+            val userManager = getSystemService(UserManager::class.java)
 
-        for (sbn in sbns) {
-            val serial = userManager?.getSerialNumberForUser(sbn.user) ?: 0L
-            candidates += NotificationFilter.extractFromStatusBarNotification(
-                sbn = sbn,
-                userSerialNumber = serial,
-                rankingMap = rankingMap
-            )
-            val notification = sbn.notification
-            val autoCancel = (notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
-            targets[sbn.key] = NotificationActionTarget(
-                sbnKey = sbn.key,
-                contentIntent = notification.contentIntent,
-                autoCancel = autoCancel,
-                isClearable = sbn.isClearable
-            )
+            val candidates = ArrayList<RawNotificationCandidate>()
+            val targetMap = HashMap<String, NotificationActionTarget>()
+
+            for (sbn in sbns) {
+                if (sbn.packageName !in configuredPackages) {
+                    continue
+                }
+                val serial = userManager?.getSerialNumberForUser(sbn.user) ?: 0L
+                candidates += NotificationFilter.extractFromStatusBarNotification(
+                    sbn = sbn,
+                    userSerialNumber = serial,
+                    rankingMap = rankingMap
+                )
+                val notification = sbn.notification
+                val autoCancel = (notification.flags and Notification.FLAG_AUTO_CANCEL) != 0
+                targetMap[sbn.key] = NotificationActionTarget(
+                    sbnKey = sbn.key,
+                    contentIntent = notification.contentIntent,
+                    autoCancel = autoCancel,
+                    isClearable = sbn.isClearable
+                )
+            }
+
+            summaries = NotificationFilter.filterAndSummarize(candidates)
+            targets = targetMap
         }
 
-        val summaries = NotificationFilter.filterAndSummarize(candidates)
-        NotificationRepository.updateSnapshot(summaries, targets)
-        WidgetRenderer.updateAllWidgets(applicationContext)
+        val changedKeys = NotificationRepository.updateSnapshot(summaries, targets)
+        val powerManager = getSystemService(PowerManager::class.java)
+        val isInteractive = powerManager?.isInteractive ?: true
+        if (isInteractive) {
+            val keysToUpdate = drainAndMergePendingScreenOnPackages(changedKeys)
+            if (keysToUpdate.isNotEmpty()) {
+                WidgetRenderer.updateWidgetsForPackages(applicationContext, keysToUpdate)
+            }
+        } else if (changedKeys.isNotEmpty()) {
+            synchronized(pendingScreenOnLock) {
+                pendingScreenOnPackages.addAll(changedKeys)
+            }
+        }
+    }
+
+    private fun registerScreenOnReceiver() {
+        if (screenOnReceiverRegistered) return
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
+        val registered = runCatching {
+            registerReceiver(screenOnReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
+        if (registered) {
+            screenOnReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterScreenOnReceiver() {
+        if (!screenOnReceiverRegistered) return
+        screenOnReceiverRegistered = false
+        runCatching { unregisterReceiver(screenOnReceiver) }
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        lastNetworkCondition = NetworkStateMonitor.getCurrentCondition(applicationContext)
+        val registered = runCatching {
+            cm.registerDefaultNetworkCallback(networkCallback)
+        }.isSuccess
+        if (registered) {
+            networkCallbackRegistered = true
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        networkChangeJob?.cancel()
+        networkChangeJob = null
+        if (!networkCallbackRegistered) return
+        networkCallbackRegistered = false
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { cm.unregisterNetworkCallback(networkCallback) }
+    }
+
+    private fun scheduleNetworkConditionCheck() {
+        val current = NetworkStateMonitor.getCurrentCondition(applicationContext)
+        if (current == lastNetworkCondition) return
+        networkChangeJob?.cancel()
+        networkChangeJob = serviceScope.launch {
+            delay(NETWORK_DEBOUNCE_MS)
+            val settled = NetworkStateMonitor.getCurrentCondition(applicationContext)
+            if (settled == lastNetworkCondition) return@launch
+            lastNetworkCondition = settled
+            val powerManager = getSystemService(PowerManager::class.java)
+            val isInteractive = powerManager?.isInteractive ?: true
+            if (isInteractive) {
+                WidgetRenderer.updateWidgetsWithNetworkRules(applicationContext)
+            } else {
+                synchronized(pendingScreenOnLock) {
+                    pendingNetworkRefresh = true
+                }
+            }
+        }
+    }
+
+    private fun drainAndMergePendingScreenOnPackages(
+        changedKeys: Set<PackageProfileKey>
+    ): Set<PackageProfileKey> {
+        synchronized(pendingScreenOnLock) {
+            if (pendingScreenOnPackages.isEmpty()) return changedKeys
+            val merged = HashSet<PackageProfileKey>(pendingScreenOnPackages.size + changedKeys.size)
+            merged.addAll(pendingScreenOnPackages)
+            merged.addAll(changedKeys)
+            pendingScreenOnPackages.clear()
+            return merged
+        }
+    }
+
+    private fun flushPendingScreenOnUpdates() {
+        val shouldRefreshNetwork: Boolean
+        val keysToFlush: Set<PackageProfileKey>
+        synchronized(pendingScreenOnLock) {
+            shouldRefreshNetwork = pendingNetworkRefresh
+            pendingNetworkRefresh = false
+            keysToFlush = if (pendingScreenOnPackages.isEmpty()) {
+                emptySet()
+            } else {
+                HashSet(pendingScreenOnPackages).also { pendingScreenOnPackages.clear() }
+            }
+        }
+        if (keysToFlush.isNotEmpty()) {
+            WidgetRenderer.updateWidgetsForPackages(applicationContext, keysToFlush)
+        }
+        if (shouldRefreshNetwork) {
+            WidgetRenderer.updateWidgetsWithNetworkRules(applicationContext)
+        }
     }
 
     private fun findTargetInActiveNotifications(sbnKey: String): NotificationActionTarget? {
@@ -170,6 +360,7 @@ class SpillwayNotificationService : NotificationListenerService() {
 
     companion object {
         private const val COALESCE_WINDOW_MS = 40L
+        private const val NETWORK_DEBOUNCE_MS = 300L
 
         @Volatile
         private var activeInstance: SpillwayNotificationService? = null

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class InstalledAppInfo(
     val entry: AppEntry,
@@ -21,6 +22,22 @@ data class InstalledAppInfo(
 )
 
 object InstalledAppsRepository {
+
+    private val labelCache = ConcurrentHashMap<String, String>()
+
+    fun evictPackage(packageName: String) {
+        val prefix = "$packageName/"
+        val iter = labelCache.entries.iterator()
+        while (iter.hasNext()) {
+            if (iter.next().key.startsWith(prefix)) {
+                iter.remove()
+            }
+        }
+    }
+
+    fun clearLabelCache() {
+        labelCache.clear()
+    }
 
     private val collator: Collator
         get() = Collator.getInstance(Locale.getDefault()).apply {
@@ -109,14 +126,19 @@ object InstalledAppsRepository {
     }
 
     fun resolveCurrentLabel(context: Context, entry: AppEntry): String {
+        val key = entry.uniqueKey
+        labelCache[key]?.let { return it }
+
         val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return entry.cachedLabel
         val userHandle = resolveUserHandle(context, entry.userSerialNumber)
         val targetComponent = ComponentName(entry.packageName, entry.activityName)
         val matched = runCatching {
-            launcherApps.getActivityList(entry.packageName, userHandle)
-                .firstOrNull { it.componentName == targetComponent }
-                ?: launcherApps.getActivityList(entry.packageName, userHandle).firstOrNull()
+            val activities = launcherApps.getActivityList(entry.packageName, userHandle)
+            activities.firstOrNull { it.componentName == targetComponent }
+                ?: activities.firstOrNull()
         }.getOrNull()
-        return matched?.label?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: entry.cachedLabel
+        val resolved = matched?.label?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: entry.cachedLabel
+        labelCache[key] = resolved
+        return resolved
     }
 }

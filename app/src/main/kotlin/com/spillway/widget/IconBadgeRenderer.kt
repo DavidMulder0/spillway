@@ -27,7 +27,6 @@ import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetSize
-import com.spillway.notification.NotificationFilter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -44,11 +43,33 @@ object IconBadgeRenderer {
         }
     }
 
+    /**
+     * Evicts only cached icon bitmaps associated with [packageName] (either as the app itself
+     * or as an icon pack / per-app icon override provider).
+     */
+    fun clearCacheForPackage(packageName: String) {
+        val appMarker = "|$packageName/"
+        val packMarker = "pack:$packageName|"
+        val overrideMarker = "ovr:$packageName/"
+        synchronized(baseIconCache) {
+            val keys = baseIconCache.snapshot().keys
+            for (key in keys) {
+                if (key.contains(appMarker) ||
+                    key.startsWith(packMarker) ||
+                    key.startsWith(overrideMarker)
+                ) {
+                    baseIconCache.remove(key)
+                }
+            }
+        }
+    }
+
     fun getAppIconBitmap(
         context: Context,
         entry: AppEntry,
         size: WidgetSize = WidgetSize.XS,
         totalNotificationCount: Int = 0,
+        visibleNotificationCount: Int = totalNotificationCount,
         iconStyle: IconStyle = IconStyle.System,
         textColor: ToneColor = ToneColor.WHITE
     ): Bitmap {
@@ -80,7 +101,7 @@ object IconBadgeRenderer {
             }
         }
 
-        if (totalNotificationCount <= NotificationFilter.MAX_VISIBLE_PER_APP) {
+        if (totalNotificationCount <= visibleNotificationCount) {
             return baseBitmap
         }
 

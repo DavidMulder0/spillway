@@ -116,8 +116,8 @@ class NotificationFilterTest {
     }
 
     @Test
-    fun `caps visible notifications at 3 newest while preserving totalCount for overflow badge`() {
-        val items = (1..5).map { idx ->
+    fun `caps visible notifications at 10 newest while preserving totalCount for overflow badge`() {
+        val items = (1..12).map { idx ->
             candidate(
                 sbnKey = "k_$idx",
                 postTime = idx * 1_000L,
@@ -129,10 +129,10 @@ class NotificationFilterTest {
         val summaries = NotificationFilter.filterAndSummarize(items)
         val summary = summaries[PackageProfileKey("com.whatsapp", 0L)]!!
 
-        assertEquals(5, summary.totalCount)
-        assertEquals(3, summary.topNotifications.size)
+        assertEquals(12, summary.totalCount)
+        assertEquals(10, summary.topNotifications.size)
         assertEquals(
-            listOf("Sender 5", "Sender 4", "Sender 3"),
+            (12 downTo 3).map { "Sender $it" },
             summary.topNotifications.map { it.title }
         )
     }

@@ -45,7 +45,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         store.save(updatedConfig)
                         NotificationRepository.ensureListenerBoundIfPermitted(this)
                         SpillwayNotificationService.refreshIfConnected()
-                        WidgetRenderer.updateWidget(this, appWidgetId)
+                        WidgetRenderer.updateWidgetAsync(this, appWidgetId)
 
                         val okResult = Intent().putExtra(
                             AppWidgetManager.EXTRA_APPWIDGET_ID,

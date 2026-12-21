@@ -11,7 +11,7 @@ A `StatusBarNotification` only counts toward expanding an app if it passes all 5
    - Extracts `CharSequence` (`getCharSequence`, never `getString`, because apps pass `Spanned` titles/bodies) from `EXTRA_CONVERSATION_TITLE` + `EXTRA_TITLE` / `EXTRA_TITLE_BIG` and `EXTRA_TEXT` / `EXTRA_BIG_TEXT` / `EXTRA_SUMMARY_TEXT`.
    - Collapses multiline whitespace and strips zero-width / format / control characters (`\u200B`, `\uFEFF`, `CharCategory.FORMAT`, `CharCategory.CONTROL`). Rejects notifications where both normalized `title` and `body` are empty.
 
-Valid notifications per `PackageProfileKey(packageName, userSerialNumber)` are sorted by `postTime` descending, deduplicated by `(title, body)`, and summarized with `topNotifications` (max 3) and `totalCount`.
+Valid notifications per `PackageProfileKey(packageName, userSerialNumber)` are sorted by `postTime` descending, deduplicated by `(title, body)`, and summarized with `topNotifications` (max 10; per-app display limit configurable `0..10`, default `3`) and `totalCount`.
 
 ---
 
@@ -23,7 +23,7 @@ Spillway eliminates this delay via a three-part pipeline:
 1. **Synchronous Optimistic Dismissal in `WidgetActionActivity`**:
    - When the user taps a notification row (`OPEN_NOTIFICATION`), `WidgetActionActivity` runs with **foreground Activity priority** while `com.miui.home` is still visible.
    - If the notification is clearable (`sbn.isClearable`), it **synchronously**:
-     1. Calls `NotificationRepository.removeNotificationOptimistically(sbnKey)` (which immediately promotes a 4th overflow notification if `>3` existed, or drops the app to `0` notifications and records a `2,500ms` tombstone so an in-flight background sync cannot resurrect it).
+     1. Calls `NotificationRepository.removeNotificationOptimistically(sbnKey)` (which immediately promotes the next overflow notification if `>10` existed, or drops the app to `0` notifications and records a `2,500ms` tombstone so an in-flight background sync cannot resurrect it).
      2. Calls `WidgetRenderer.updateAllWidgets(applicationContext)` on the tap frame (`0ms`).
      3. Calls `SpillwayNotificationService.dismissNotificationSafely(sbnKey)` (cancelling both `sbnKey` and any identical-text duplicate SBNs from the same package/profile, or queueing `enqueuePendingDismiss` + `requestRebind` if the service was cold-killed).
 2. **Zero-Delay Removal Sync in `SpillwayNotificationService`**:

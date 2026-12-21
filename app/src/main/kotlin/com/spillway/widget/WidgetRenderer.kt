@@ -16,17 +16,26 @@ import com.spillway.R
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.data.WidgetConfigStore
 import com.spillway.model.AppEntry
+import com.spillway.model.AppLabelVisibility
+import com.spillway.model.IconStyle
+import com.spillway.model.PackageProfileKey
 import com.spillway.model.ToneColor
+import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
+import com.spillway.network.NetworkStateMonitor
 import com.spillway.notification.FilteredNotification
 import com.spillway.notification.NotificationRepository
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 object WidgetRenderer {
 
     private const val COLLECTION_VIEW_TYPE_COUNT = 4
+    private val updateExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "spillway-widget-update").apply { isDaemon = true }
+    }
 
     private val SLOT_CONTAINER_IDS = intArrayOf(
         R.id.slot_0,
@@ -61,7 +70,14 @@ object WidgetRenderer {
     private val NOTIF_LINE_IDS = intArrayOf(
         R.id.notif_line_1,
         R.id.notif_line_2,
-        R.id.notif_line_3
+        R.id.notif_line_3,
+        R.id.notif_line_4,
+        R.id.notif_line_5,
+        R.id.notif_line_6,
+        R.id.notif_line_7,
+        R.id.notif_line_8,
+        R.id.notif_line_9,
+        R.id.notif_line_10
     )
 
     fun getActiveWidgetIds(context: Context): IntArray {
@@ -78,6 +94,120 @@ object WidgetRenderer {
         }
     }
 
+    /**
+     * Returns the set of package names currently configured in any active widget.
+     * Backed by [WidgetConfigStore]'s in-memory cache so steady-state lookups avoid disk I/O.
+     */
+    fun getConfiguredPackageNames(context: Context): Set<String> {
+        val appContext = context.applicationContext
+        val ids = getActiveWidgetIds(appContext)
+        if (ids.isEmpty()) return emptySet()
+        val store = WidgetConfigStore(appContext)
+        val packages = HashSet<String>()
+        for (id in ids) {
+            val config = store.load(id)
+            for (group in config.groups) {
+                for (app in group.apps) {
+                    packages.add(app.packageName)
+                }
+            }
+        }
+        return packages
+    }
+
+    /**
+     * Updates only the active widgets that include at least one app in [changedKeys].
+     */
+    fun updateWidgetsForPackages(context: Context, changedKeys: Set<PackageProfileKey>) {
+        if (changedKeys.isEmpty()) return
+        val appContext = context.applicationContext
+        val ids = getActiveWidgetIds(appContext)
+        if (ids.isEmpty()) return
+        val store = WidgetConfigStore(appContext)
+        for (id in ids) {
+            val config = store.load(id)
+            val affectsWidget = config.groups.any { group ->
+                group.apps.any { app -> app.packageProfileKey in changedKeys }
+            }
+            if (affectsWidget) {
+                updateWidget(appContext, id)
+            }
+        }
+    }
+
+    /**
+     * Returns true if [packageName] is used as an icon pack or per-app icon override
+     * in any active widget.
+     */
+    fun isIconPackUsedByAnyWidget(context: Context, packageName: String): Boolean {
+        val appContext = context.applicationContext
+        val ids = getActiveWidgetIds(appContext)
+        if (ids.isEmpty()) return false
+        val store = WidgetConfigStore(appContext)
+        for (id in ids) {
+            val config = store.load(id)
+            val style = config.iconStyle
+            if (style is IconStyle.IconPack && style.packageName == packageName) return true
+            if (config.groups.any { group ->
+                    group.apps.any { app -> app.iconOverride?.packPackage == packageName }
+                }
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Updates only the active widgets affected by a package install/update/removal
+     * (either displaying the app, using it as an icon pack, or referencing it in an icon override).
+     */
+    fun updateWidgetsAffectedByPackage(context: Context, packageName: String) {
+        val appContext = context.applicationContext
+        val ids = getActiveWidgetIds(appContext)
+        if (ids.isEmpty()) return
+        val store = WidgetConfigStore(appContext)
+        for (id in ids) {
+            val config = store.load(id)
+            val usesPack = (config.iconStyle as? IconStyle.IconPack)?.packageName == packageName
+            val containsOrOverrides = config.groups.any { group ->
+                group.apps.any { app ->
+                    app.packageName == packageName || app.iconOverride?.packPackage == packageName
+                }
+            }
+            if (usesPack || containsOrOverrides) {
+                updateWidget(appContext, id)
+            }
+        }
+    }
+
+    /**
+     * Updates only the active widgets that have at least one group with a network visibility rule.
+     */
+    fun updateWidgetsWithNetworkRules(context: Context) {
+        val appContext = context.applicationContext
+        val ids = getActiveWidgetIds(appContext)
+        if (ids.isEmpty()) return
+        val store = WidgetConfigStore(appContext)
+        for (id in ids) {
+            val config = store.load(id)
+            if (config.groups.any { it.hasNetworkFilter }) {
+                updateWidget(appContext, id)
+            }
+        }
+    }
+
+    /**
+     * Renders and pushes a widget update on a dedicated background thread so saving
+     * icon packs or large configs never blocks the UI thread or races with Activity.finish().
+     */
+    fun updateWidgetAsync(context: Context, appWidgetId: Int) {
+        val appContext = context.applicationContext
+        updateExecutor.execute {
+            updateWidget(appContext, appWidgetId)
+        }
+    }
+
     fun updateWidget(context: Context, appWidgetId: Int) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext) ?: return
@@ -88,12 +218,14 @@ object WidgetRenderer {
         val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
         val hasAccess = NotificationRepository.isNotificationAccessGranted(appContext)
         val notifications = NotificationRepository.summaries.value
+        val networkCondition = NetworkStateMonitor.getCurrentCondition(appContext)
 
         val rows = WidgetRowBuilder.buildRows(
             config = config,
             notifications = notifications,
             hasNotificationAccess = hasAccess,
-            minWidthDp = minWidthDp
+            minWidthDp = minWidthDp,
+            networkCondition = networkCondition
         )
 
         val collectionBuilder = RemoteViews.RemoteCollectionItems.Builder()
@@ -106,14 +238,20 @@ object WidgetRenderer {
         }
 
         val rootViews = RemoteViews(appContext.packageName, R.layout.widget_root)
+        val density = appContext.resources.displayMetrics.density
         val bgResId = selectBackgroundDrawable(config.background, config.textColor)
-        rootViews.setInt(R.id.widget_root, "setBackgroundResource", bgResId)
-        val rootPadPx = if (config.background == WidgetBackground.TRANSPARENT) {
-            0
+        if (config.background == WidgetBackground.TRANSPARENT) {
+            rootViews.setImageViewResource(R.id.widget_bg, android.R.color.transparent)
+            rootViews.setViewVisibility(R.id.widget_bg, View.GONE)
+            val vPadPx = (4f * density).roundToInt()
+            rootViews.setViewPadding(R.id.widget_list, 0, vPadPx, 0, vPadPx)
         } else {
-            (4f * appContext.resources.displayMetrics.density).roundToInt()
+            rootViews.setImageViewResource(R.id.widget_bg, bgResId)
+            rootViews.setViewVisibility(R.id.widget_bg, View.VISIBLE)
+            val hPadPx = (4f * density).roundToInt()
+            val vPadPx = (8f * density).roundToInt()
+            rootViews.setViewPadding(R.id.widget_list, hPadPx, vPadPx, hPadPx, vPadPx)
         }
-        rootViews.setViewPadding(R.id.widget_root, rootPadPx, rootPadPx, rootPadPx, rootPadPx)
         rootViews.setRemoteAdapter(R.id.widget_list, collectionBuilder.build())
 
         val templateIntent = Intent(appContext, WidgetActionActivity::class.java).apply {
@@ -136,6 +274,12 @@ object WidgetRenderer {
         row: WidgetRow
     ): RemoteViews {
         val size = config.size
+        val alignment = config.alignment
+        val textGapMarginEdge = if (alignment == WidgetAlignment.RIGHT) {
+            RemoteViews.MARGIN_END
+        } else {
+            RemoteViews.MARGIN_START
+        }
         val density = context.resources.displayMetrics.density
         val hPadPx = (size.rowHorizontalPaddingDp * density).roundToInt()
         val vPadPx = (size.rowVerticalPaddingDp * density).roundToInt()
@@ -143,9 +287,9 @@ object WidgetRenderer {
 
         return when (row) {
             is WidgetRow.PermissionWarningRow -> {
-                val layoutId = selectStatusLayout(config.textColor, config.dropShadow)
+                val layoutId = selectStatusLayout(config.textColor, config.dropShadow, alignment)
                 RemoteViews(context.packageName, layoutId).apply {
-                    applyStatusRowSizing(size, hPadPx, vPadPx)
+                    applyStatusRowSizing(size, hPadPx, vPadPx, textGapMarginEdge)
                     setImageViewResource(R.id.status_icon, R.drawable.ic_warning_amber)
                     setTextViewText(R.id.status_label, context.getString(R.string.widget_permission_missing))
                     setOnClickFillInIntent(
@@ -156,9 +300,9 @@ object WidgetRenderer {
             }
 
             is WidgetRow.EmptyConfigRow -> {
-                val layoutId = selectStatusLayout(config.textColor, config.dropShadow)
+                val layoutId = selectStatusLayout(config.textColor, config.dropShadow, alignment)
                 RemoteViews(context.packageName, layoutId).apply {
-                    applyStatusRowSizing(size, hPadPx, vPadPx)
+                    applyStatusRowSizing(size, hPadPx, vPadPx, textGapMarginEdge)
                     setImageViewResource(R.id.status_icon, R.drawable.ic_add_apps)
                     setTextViewText(R.id.status_label, context.getString(R.string.widget_empty_config))
                     setOnClickFillInIntent(
@@ -169,7 +313,7 @@ object WidgetRenderer {
             }
 
             is WidgetRow.StandardAppRow -> {
-                val layoutId = selectAppLayout(config.textColor, config.dropShadow)
+                val layoutId = selectAppLayout(config.textColor, config.dropShadow, alignment)
                 val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
                     context = context,
                     entry = row.app,
@@ -177,7 +321,12 @@ object WidgetRenderer {
                     iconStyle = config.iconStyle,
                     textColor = config.textColor
                 )
-                val label = row.app.customLabel ?: InstalledAppsRepository.resolveCurrentLabel(context, row.app)
+                val showLabel = config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+                val label = if (showLabel) {
+                    row.app.customLabel ?: InstalledAppsRepository.resolveCurrentLabel(context, row.app)
+                } else {
+                    ""
+                }
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.app_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
                     setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
@@ -186,7 +335,7 @@ object WidgetRenderer {
                     setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
                     setViewLayoutMargin(
                         R.id.app_label,
-                        RemoteViews.MARGIN_START,
+                        textGapMarginEdge,
                         size.textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
@@ -194,6 +343,9 @@ object WidgetRenderer {
 
                     setImageViewBitmap(R.id.app_icon, iconBitmap)
                     setTextViewText(R.id.app_label, label)
+                    // Keep INVISIBLE (not GONE) so right-aligned rows retain layout_weight="1"
+                    // and icons stay pinned to the configured edge with a full-width tap target.
+                    setViewVisibility(R.id.app_label, if (showLabel) View.VISIBLE else View.INVISIBLE)
                     setOnClickFillInIntent(
                         R.id.app_row_root,
                         WidgetActionActivity.fillInLaunchApp(row.app)
@@ -202,12 +354,13 @@ object WidgetRenderer {
             }
 
             is WidgetRow.NotificationAppRow -> {
-                val layoutId = selectNotifLayout(config.textColor, config.dropShadow)
+                val layoutId = selectNotifLayout(config.textColor, config.dropShadow, alignment)
                 val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
                     context = context,
                     entry = row.app,
                     size = size,
                     totalNotificationCount = row.totalNotificationCount,
+                    visibleNotificationCount = row.notifications.size,
                     iconStyle = config.iconStyle,
                     textColor = config.textColor
                 )
@@ -227,7 +380,7 @@ object WidgetRenderer {
                     setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
                     setViewLayoutMargin(
                         R.id.notif_text_column,
-                        RemoteViews.MARGIN_START,
+                        textGapMarginEdge,
                         size.textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
@@ -258,7 +411,8 @@ object WidgetRenderer {
             }
 
             is WidgetRow.CollapsedIconsRow -> {
-                RemoteViews(context.packageName, R.layout.widget_item_collapsed_row).apply {
+                val collapsedLayoutId = selectCollapsedLayout(alignment)
+                RemoteViews(context.packageName, collapsedLayoutId).apply {
                     setViewPadding(R.id.collapsed_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
                     for (i in SLOT_CONTAINER_IDS.indices) {
                         val slotContainerId = SLOT_CONTAINER_IDS[i]
@@ -320,7 +474,8 @@ object WidgetRenderer {
     private fun RemoteViews.applyStatusRowSizing(
         size: WidgetSize,
         hPadPx: Int,
-        vPadPx: Int
+        vPadPx: Int,
+        textGapMarginEdge: Int
     ) {
         setViewPadding(R.id.status_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
         setViewLayoutWidth(R.id.status_icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
@@ -329,7 +484,7 @@ object WidgetRenderer {
         setViewLayoutHeight(R.id.status_icon, size.statusIconDp, TypedValue.COMPLEX_UNIT_DIP)
         setViewLayoutMargin(
             R.id.status_label,
-            RemoteViews.MARGIN_START,
+            textGapMarginEdge,
             size.textGapDp,
             TypedValue.COMPLEX_UNIT_DIP
         )
@@ -371,45 +526,109 @@ object WidgetRenderer {
             }
         }
 
-    private fun selectAppLayout(textColor: ToneColor, dropShadow: Boolean): Int =
-        when (textColor) {
-            ToneColor.WHITE -> if (dropShadow) {
-                R.layout.widget_item_app_white_black
-            } else {
-                R.layout.widget_item_app_white_noshadow
+    private fun selectAppLayout(
+        textColor: ToneColor,
+        dropShadow: Boolean,
+        alignment: WidgetAlignment
+    ): Int =
+        if (alignment == WidgetAlignment.RIGHT) {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_app_white_black_right
+                } else {
+                    R.layout.widget_item_app_white_noshadow_right
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_app_black_white_right
+                } else {
+                    R.layout.widget_item_app_black_noshadow_right
+                }
             }
-            ToneColor.BLACK -> if (dropShadow) {
-                R.layout.widget_item_app_black_white
-            } else {
-                R.layout.widget_item_app_black_noshadow
+        } else {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_app_white_black
+                } else {
+                    R.layout.widget_item_app_white_noshadow
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_app_black_white
+                } else {
+                    R.layout.widget_item_app_black_noshadow
+                }
             }
         }
 
-    private fun selectNotifLayout(textColor: ToneColor, dropShadow: Boolean): Int =
-        when (textColor) {
-            ToneColor.WHITE -> if (dropShadow) {
-                R.layout.widget_item_notif_white_black
-            } else {
-                R.layout.widget_item_notif_white_noshadow
+    private fun selectNotifLayout(
+        textColor: ToneColor,
+        dropShadow: Boolean,
+        alignment: WidgetAlignment
+    ): Int =
+        if (alignment == WidgetAlignment.RIGHT) {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_notif_white_black_right
+                } else {
+                    R.layout.widget_item_notif_white_noshadow_right
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_notif_black_white_right
+                } else {
+                    R.layout.widget_item_notif_black_noshadow_right
+                }
             }
-            ToneColor.BLACK -> if (dropShadow) {
-                R.layout.widget_item_notif_black_white
-            } else {
-                R.layout.widget_item_notif_black_noshadow
+        } else {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_notif_white_black
+                } else {
+                    R.layout.widget_item_notif_white_noshadow
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_notif_black_white
+                } else {
+                    R.layout.widget_item_notif_black_noshadow
+                }
             }
         }
 
-    private fun selectStatusLayout(textColor: ToneColor, dropShadow: Boolean): Int =
-        when (textColor) {
-            ToneColor.WHITE -> if (dropShadow) {
-                R.layout.widget_item_status_white_black
-            } else {
-                R.layout.widget_item_status_white_noshadow
+    private fun selectStatusLayout(
+        textColor: ToneColor,
+        dropShadow: Boolean,
+        alignment: WidgetAlignment
+    ): Int =
+        if (alignment == WidgetAlignment.RIGHT) {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_status_white_black_right
+                } else {
+                    R.layout.widget_item_status_white_noshadow_right
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_status_black_white_right
+                } else {
+                    R.layout.widget_item_status_black_noshadow_right
+                }
             }
-            ToneColor.BLACK -> if (dropShadow) {
-                R.layout.widget_item_status_black_white
-            } else {
-                R.layout.widget_item_status_black_noshadow
+        } else {
+            when (textColor) {
+                ToneColor.WHITE -> if (dropShadow) {
+                    R.layout.widget_item_status_white_black
+                } else {
+                    R.layout.widget_item_status_white_noshadow
+                }
+                ToneColor.BLACK -> if (dropShadow) {
+                    R.layout.widget_item_status_black_white
+                } else {
+                    R.layout.widget_item_status_black_noshadow
+                }
             }
+        }
+
+    private fun selectCollapsedLayout(alignment: WidgetAlignment): Int =
+        if (alignment == WidgetAlignment.RIGHT) {
+            R.layout.widget_item_collapsed_row_right
+        } else {
+            R.layout.widget_item_collapsed_row
         }
 }

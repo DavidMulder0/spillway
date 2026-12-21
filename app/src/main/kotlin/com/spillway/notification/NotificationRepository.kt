@@ -32,11 +32,16 @@ object NotificationRepository {
     private val recentlyDismissedUntilMs = ConcurrentHashMap<String, Long>()
     private const val TOMBSTONE_TTL_MS = 2_500L
 
+    /**
+     * Atomically replaces the notification snapshot and returns the set of [PackageProfileKey]s
+     * whose widget-visible state (totalCount or top-10 sbnKey/title/body) actually changed.
+     * Returning an empty set lets callers skip expensive RemoteViews Binder IPC on no-op syncs.
+     */
     fun updateSnapshot(
         newSummaries: Map<PackageProfileKey, AppNotificationSummary>,
         newTargets: Map<String, NotificationActionTarget>,
         nowMs: Long = System.currentTimeMillis()
-    ) {
+    ): Set<PackageProfileKey> {
         pruneExpiredTombstones(nowMs)
 
         val filteredSummaries = if (recentlyDismissedUntilMs.isEmpty()) {
@@ -60,7 +65,48 @@ object NotificationRepository {
                 actionTargets[k] = v
             }
         }
+
+        val previousSummaries = _summaries.value
         _summaries.value = filteredSummaries
+        return computeChangedKeys(previousSummaries, filteredSummaries)
+    }
+
+    internal fun computeChangedKeys(
+        previous: Map<PackageProfileKey, AppNotificationSummary>,
+        current: Map<PackageProfileKey, AppNotificationSummary>
+    ): Set<PackageProfileKey> {
+        if (previous === current) return emptySet()
+        val changed = HashSet<PackageProfileKey>()
+        for ((key, prevSummary) in previous) {
+            val nextSummary = current[key]
+            if (nextSummary == null || hasVisibleSummaryChanged(prevSummary, nextSummary)) {
+                changed.add(key)
+            }
+        }
+        for (key in current.keys) {
+            if (!previous.containsKey(key)) {
+                changed.add(key)
+            }
+        }
+        return changed
+    }
+
+    private fun hasVisibleSummaryChanged(
+        previous: AppNotificationSummary,
+        current: AppNotificationSummary
+    ): Boolean {
+        if (previous.totalCount != current.totalCount) return true
+        val prevTop = previous.topNotifications
+        val currTop = current.topNotifications
+        if (prevTop.size != currTop.size) return true
+        for (i in prevTop.indices) {
+            val p = prevTop[i]
+            val c = currTop[i]
+            if (p.sbnKey != c.sbnKey || p.title != c.title || p.body != c.body) {
+                return true
+            }
+        }
+        return false
     }
 
     /**

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,16 +32,15 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,8 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,23 +69,26 @@ import com.spillway.data.InstalledAppsRepository
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
 import com.spillway.model.IconStyle
+import com.spillway.model.NetworkCondition
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetConfig
+import com.spillway.notification.NotificationFilter
 import com.spillway.notification.NotificationRepository
 import com.spillway.ui.components.AppIconImage
-import com.spillway.ui.components.AppVersionFooter
 import com.spillway.ui.components.DragHandleIcon
 import com.spillway.ui.components.DragReorderColumn
-import com.spillway.ui.components.PrivacyStatementCard
+import com.spillway.ui.components.InfoCircleIcon
+import com.spillway.ui.components.SetupAboutSheet
+import com.spillway.ui.components.SetupWarningBanner
 import com.spillway.ui.xiaomi.XiaomiPermissionHelper
-import com.spillway.ui.xiaomi.XiaomiSetupCard
+import kotlin.math.round
 
 private enum class EditorTab(val label: String) {
     APPS("Apps"),
     STYLE("Style")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WidgetEditorScreen(
     initialConfig: WidgetConfig,
@@ -140,6 +142,7 @@ fun WidgetEditorScreen(
     var iconPickerTargetKey by remember { mutableStateOf<String?>(null) }
     var configuringAppKey by remember { mutableStateOf<String?>(null) }
     var renamingGroup by remember { mutableStateOf<AppGroup?>(null) }
+    var networkDialogGroup by remember { mutableStateOf<AppGroup?>(null) }
 
     LaunchedEffect(context) {
         installedApps = InstalledAppsRepository.loadLaunchableApps(context)
@@ -232,6 +235,7 @@ fun WidgetEditorScreen(
                         updateGroup(groupId) { it.copy(isCollapsible = checked) }
                     },
                     onRenameGroup = { renamingGroup = it },
+                    onNetworkVisibilityClick = { networkDialogGroup = it },
                     onDeleteGroup = { groupId ->
                         config = config.copy(
                             groups = config.groups.filterNot { it.id == groupId }
@@ -260,12 +264,16 @@ fun WidgetEditorScreen(
                     dropShadow = config.dropShadow,
                     background = config.background,
                     size = config.size,
+                    alignment = config.alignment,
+                    appLabelVisibility = config.appLabelVisibility,
                     iconStyle = config.iconStyle,
                     installedIconPacks = installedIconPacks,
                     onTextColorChange = { config = config.copy(textColor = it) },
                     onDropShadowChange = { config = config.copy(dropShadow = it) },
                     onBackgroundChange = { config = config.copy(background = it) },
                     onSizeChange = { config = config.copy(size = it) },
+                    onAlignmentChange = { config = config.copy(alignment = it) },
+                    onAppLabelVisibilityChange = { config = config.copy(appLabelVisibility = it) },
                     onIconStyleChange = { config = config.copy(iconStyle = it) }
                 )
             }
@@ -274,29 +282,7 @@ fun WidgetEditorScreen(
 
     // Setup & About modal sheet (Xiaomi checklist, Privacy statement, Version footer)
     if (showSetupSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSetupSheet = false },
-            sheetState = sheetState
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "Setup & About",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                XiaomiSetupCard()
-                PrivacyStatementCard()
-                AppVersionFooter()
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
+        SetupAboutSheet(onDismiss = { showSetupSheet = false })
     }
 
     // Searchable App Picker Bottom Sheet
@@ -321,7 +307,9 @@ fun WidgetEditorScreen(
             mutableStateOf(configuringApp.customLabel ?: configuringApp.cachedLabel)
         }
         var draftMax by remember(configuringApp.uniqueKey) {
-            mutableStateOf(configuringApp.maxNotifications.coerceIn(0, 3))
+            mutableIntStateOf(
+                configuringApp.maxNotifications.coerceIn(0, NotificationFilter.MAX_VISIBLE_PER_APP)
+            )
         }
         AlertDialog(
             onDismissRequest = { configuringAppKey = null },
@@ -375,15 +363,31 @@ fun WidgetEditorScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Notifications to show", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (0..3).forEach { n ->
-                            FilterChip(
-                                selected = draftMax == n,
-                                onClick = { draftMax = n },
-                                label = { Text(n.toString()) }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Notifications to show", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = notificationLimitLabel(draftMax),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
+                        Slider(
+                            value = draftMax.toFloat(),
+                            onValueChange = { raw ->
+                                val next = round(raw).toInt()
+                                    .coerceIn(0, NotificationFilter.MAX_VISIBLE_PER_APP)
+                                if (next != draftMax) draftMax = next
+                            },
+                            valueRange = 0f..NotificationFilter.MAX_VISIBLE_PER_APP.toFloat(),
+                            steps = NotificationFilter.MAX_VISIBLE_PER_APP - 1,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     TextButton(onClick = {
@@ -468,6 +472,73 @@ fun WidgetEditorScreen(
             }
         )
     }
+
+    // Group Network Visibility Dialog
+    val targetNetworkGroup = networkDialogGroup
+    if (targetNetworkGroup != null) {
+        var draftNetworks by remember(targetNetworkGroup.id) {
+            mutableStateOf(targetNetworkGroup.visibleOnNetworks)
+        }
+        AlertDialog(
+            onDismissRequest = { networkDialogGroup = null },
+            title = { Text("Network visibility") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Show \"${targetNetworkGroup.name}\" only on selected connections. Leave all unselected to always show.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        NetworkCondition.entries.forEach { condition ->
+                            val selected = condition in draftNetworks
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    draftNetworks = if (selected) {
+                                        draftNetworks - condition
+                                    } else {
+                                        draftNetworks + condition
+                                    }
+                                },
+                                label = { Text(condition.displayLabel) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Currently: ${formatNetworkSummary(draftNetworks) ?: "Always visible"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val normalized = if (draftNetworks.size == NetworkCondition.entries.size) {
+                            emptySet()
+                        } else {
+                            draftNetworks
+                        }
+                        updateGroup(targetNetworkGroup.id) {
+                            it.copy(visibleOnNetworks = normalized)
+                        }
+                        networkDialogGroup = null
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { networkDialogGroup = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -482,6 +553,7 @@ private fun AppsTab(
     onMoveGroup: (from: Int, to: Int) -> Unit,
     onToggleCollapsible: (groupId: String, checked: Boolean) -> Unit,
     onRenameGroup: (AppGroup) -> Unit,
+    onNetworkVisibilityClick: (AppGroup) -> Unit,
     onDeleteGroup: (groupId: String) -> Unit,
     onSortGroupAZ: (groupId: String) -> Unit,
     onMoveApp: (groupId: String, from: Int, to: Int) -> Unit,
@@ -555,6 +627,7 @@ private fun AppsTab(
                     dragHandleModifier = groupDragHandle,
                     onToggleCollapsible = { onToggleCollapsible(group.id, it) },
                     onRenameClick = { onRenameGroup(group) },
+                    onNetworkVisibilityClick = { onNetworkVisibilityClick(group) },
                     onDeleteGroup = { onDeleteGroup(group.id) },
                     onSortAZ = { onSortGroupAZ(group.id) },
                     onAddAppsClick = { onAddAppsClick(group.id) },
@@ -577,62 +650,6 @@ private fun AppsTab(
 }
 
 @Composable
-private fun SetupWarningBanner(
-    hasNotifAccess: Boolean,
-    onClick: () -> Unit
-) {
-    val containerColor = if (!hasNotifAccess) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (!hasNotifAccess) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val message = if (!hasNotifAccess) {
-        "Notification access required — tap to set up"
-    } else {
-        "Battery setup recommended — tap to review"
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = contentColor
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Fix",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-@Composable
 private fun GroupEditorCard(
     group: AppGroup,
     iconStyle: IconStyle,
@@ -640,6 +657,7 @@ private fun GroupEditorCard(
     dragHandleModifier: Modifier,
     onToggleCollapsible: (Boolean) -> Unit,
     onRenameClick: () -> Unit,
+    onNetworkVisibilityClick: () -> Unit,
     onDeleteGroup: () -> Unit,
     onAddAppsClick: () -> Unit,
     onSortAZ: () -> Unit,
@@ -670,10 +688,18 @@ private fun GroupEditorCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val countLabel = "${group.apps.size} app${if (group.apps.size == 1) "" else "s"}"
+                    val networkLabel = formatNetworkSummary(group.visibleOnNetworks)
                     Text(
-                        text = "${group.apps.size} app${if (group.apps.size == 1) "" else "s"}",
+                        text = if (networkLabel != null) "$countLabel · $networkLabel" else countLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (networkLabel != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 FilterChip(
@@ -707,6 +733,13 @@ private fun GroupEditorCard(
                             onClick = {
                                 menuExpanded = false
                                 onSortAZ()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Network visibility") },
+                            onClick = {
+                                menuExpanded = false
+                                onNetworkVisibilityClick()
                             }
                         )
                         DropdownMenuItem(
@@ -789,12 +822,22 @@ private fun GroupEditorCard(
     }
 }
 
-private fun notificationLimitLabel(maxNotifications: Int): String = when (maxNotifications.coerceIn(0, 3)) {
-    0 -> "No notifications"
-    1 -> "Max 1 notification"
-    2 -> "Max 2 notifications"
-    else -> "Max 3 notifications"
+private fun formatNetworkSummary(conditions: Set<NetworkCondition>): String? {
+    if (conditions.isEmpty() || conditions.size == NetworkCondition.entries.size) return null
+    val ordered = NetworkCondition.entries.filter { it in conditions }
+    return if (ordered.size == 1) {
+        "${ordered[0].displayLabel} only"
+    } else {
+        ordered.joinToString(", ") { it.shortLabel }
+    }
 }
+
+private fun notificationLimitLabel(maxNotifications: Int): String =
+    when (val clamped = maxNotifications.coerceIn(0, NotificationFilter.MAX_VISIBLE_PER_APP)) {
+        0 -> "No notifications"
+        1 -> "Max 1 notification"
+        else -> "Max $clamped notifications"
+    }
 
 @Composable
 private fun MoreVertIcon(modifier: Modifier = Modifier) {
@@ -807,33 +850,5 @@ private fun MoreVertIcon(modifier: Modifier = Modifier) {
         drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy - step))
         drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy))
         drawCircle(color = dotColor, radius = radius, center = Offset(cx, cy + step))
-    }
-}
-
-@Composable
-private fun InfoCircleIcon(modifier: Modifier = Modifier) {
-    val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Canvas(modifier = modifier.size(22.dp)) {
-        val strokeWidth = 1.6.dp.toPx()
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        drawCircle(
-            color = strokeColor,
-            radius = (size.minDimension / 2f) - strokeWidth,
-            center = Offset(cx, cy),
-            style = Stroke(width = strokeWidth)
-        )
-        drawCircle(
-            color = strokeColor,
-            radius = 1.1.dp.toPx(),
-            center = Offset(cx, cy - 4.2.dp.toPx())
-        )
-        drawLine(
-            color = strokeColor,
-            start = Offset(cx, cy - 1.2.dp.toPx()),
-            end = Offset(cx, cy + 4.8.dp.toPx()),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round
-        )
     }
 }
