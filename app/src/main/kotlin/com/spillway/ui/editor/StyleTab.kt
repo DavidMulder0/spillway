@@ -592,19 +592,26 @@ private fun WidgetLegibilityPreview(
         )
     }
 
+    val darkOnLeft = (textColor == ToneColor.WHITE) != isRightAligned
+    val previewGradientColors = if (darkOnLeft) {
+        listOf(
+            Color(0xFF1D2636),
+            Color(0xFF4B647D),
+            Color(0xFFD8E0E8)
+        )
+    } else {
+        listOf(
+            Color(0xFFD8E0E8),
+            Color(0xFF4B647D),
+            Color(0xFF1D2636)
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF1D2636),
-                        Color(0xFF4B647D),
-                        Color(0xFFD8E0E8)
-                    )
-                )
-            )
+            .background(Brush.horizontalGradient(colors = previewGradientColors))
             .border(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,

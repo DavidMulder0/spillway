@@ -92,9 +92,10 @@ private enum class EditorTab(val label: String) {
 @Composable
 fun WidgetEditorScreen(
     initialConfig: WidgetConfig,
-    title: String = "Configure Widget #${initialConfig.appWidgetId}",
+    title: String = "Configure Widget",
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
+    topBanner: (@Composable () -> Unit)? = null,
     onSave: (WidgetConfig) -> Unit
 ) {
     val context = LocalContext.current
@@ -198,6 +199,7 @@ fun WidgetEditorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            topBanner?.invoke()
             PrimaryTabRow(selectedTabIndex = selectedTab) {
                 EditorTab.entries.forEachIndexed { index, tab ->
                     Tab(

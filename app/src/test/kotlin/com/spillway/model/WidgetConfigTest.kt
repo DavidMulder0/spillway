@@ -1,0 +1,79 @@
+package com.spillway.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class WidgetConfigTest {
+
+    private fun app(label: String, customLabel: String? = null): AppEntry = AppEntry(
+        packageName = "com.example.${label.lowercase().replace(" ", "")}",
+        activityName = ".MainActivity",
+        cachedLabel = label,
+        customLabel = customLabel
+    )
+
+    @Test
+    fun `displayTitle returns empty fallback when no apps exist`() {
+        val empty = WidgetConfig(appWidgetId = 1)
+        assertEquals("Empty Widget", empty.displayTitle())
+
+        val emptyGroups = WidgetConfig(
+            appWidgetId = 2,
+            groups = listOf(AppGroup(name = "Primary"), AppGroup(name = "Utilities"))
+        )
+        assertEquals("Empty Widget", emptyGroups.displayTitle())
+        assertEquals("Spillway Widget", emptyGroups.displayTitle(emptyFallback = "Spillway Widget"))
+    }
+
+    @Test
+    fun `displayTitle formats one, two, and three or more apps`() {
+        val one = WidgetConfig(
+            appWidgetId = 1,
+            groups = listOf(AppGroup(name = "Primary", apps = listOf(app("Signal"))))
+        )
+        assertEquals("Signal", one.displayTitle())
+
+        val two = WidgetConfig(
+            appWidgetId = 2,
+            groups = listOf(
+                AppGroup(name = "Primary", apps = listOf(app("Signal"))),
+                AppGroup(name = "Tools", apps = listOf(app("Camera")))
+            )
+        )
+        assertEquals("Signal, Camera", two.displayTitle())
+
+        val six = WidgetConfig(
+            appWidgetId = 3,
+            groups = listOf(
+                AppGroup(
+                    name = "Primary",
+                    apps = listOf(app("Signal"), app("Camera"), app("Maps"))
+                ),
+                AppGroup(
+                    name = "Tools",
+                    apps = listOf(app("Notes"), app("Calendar"), app("Files"))
+                )
+            )
+        )
+        assertEquals("Signal, Camera & 4 more", six.displayTitle())
+    }
+
+    @Test
+    fun `displayTitle prefers customLabel and skips blank labels`() {
+        val cfg = WidgetConfig(
+            appWidgetId = 4,
+            groups = listOf(
+                AppGroup(
+                    name = "Primary",
+                    apps = listOf(
+                        app("   "),
+                        app("Messaging", customLabel = "Chat"),
+                        app("Camera"),
+                        app("Maps")
+                    )
+                )
+            )
+        )
+        assertEquals("Chat, Camera & 1 more", cfg.displayTitle())
+    }
+}

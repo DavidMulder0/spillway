@@ -77,4 +77,21 @@
         <item name="android:shadowColor">#00000000</item>
         <item name="android:shadowRadius">0</item>
     </style>
+
+    <!-- Adaptive Day/Night Preview Styles (for android:previewLayout) -->
+    <style name="WidgetPreviewLabel" parent="WidgetLabelBase">
+        <item name="android:textColor">@color/widget_preview_label</item>
+        <item name="android:shadowColor">@color/widget_preview_shadow</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
+
+    <style name="WidgetPreviewNotif" parent="WidgetNotifBase">
+        <item name="android:textColor">@color/widget_preview_notif</item>
+        <item name="android:shadowColor">@color/widget_preview_shadow</item>
+        <item name="android:shadowDx">0</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">3.5</item>
+    </style>
 </resources>

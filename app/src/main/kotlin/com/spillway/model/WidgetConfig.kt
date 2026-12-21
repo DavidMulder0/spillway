@@ -257,4 +257,23 @@ data class WidgetConfig(
 ) {
     val totalAppCount: Int
         get() = groups.sumOf { it.apps.size }
+
+    /**
+     * Human-readable label derived from the widget's app entries, e.g.
+     * "Empty Widget", "Signal", "Signal, Camera", or "Signal, Camera & 4 more".
+     */
+    fun displayTitle(emptyFallback: String = "Empty Widget"): String {
+        val labels = groups.asSequence()
+            .flatMap { it.apps.asSequence() }
+            .map { it.displayLabel.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+
+        return when (labels.size) {
+            0 -> emptyFallback
+            1 -> labels[0]
+            2 -> "${labels[0]}, ${labels[1]}"
+            else -> "${labels[0]}, ${labels[1]} & ${labels.size - 2} more"
+        }
+    }
 }

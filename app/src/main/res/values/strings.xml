@@ -16,4 +16,8 @@
     <string name="privacy_point_local_config_title">Local configuration only:</string>
     <string name="privacy_point_local_config_body">Your widget settings (selected apps, groups, layout, and appearance) are stored solely in Spillway\'s private local app storage on your device.</string>
     <string name="version_label">Version %1$s</string>
+    <string name="preview_app_phone">Phone</string>
+    <string name="preview_notif_1"><b>Alex</b> On my way now</string>
+    <string name="preview_notif_2"><b>Sam</b> Dinner at 7?</string>
+    <string name="preview_notif_badge">4</string>
 </resources>

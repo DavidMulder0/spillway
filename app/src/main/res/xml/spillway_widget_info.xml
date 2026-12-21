@@ -3,6 +3,7 @@
     android:configure="com.spillway.ui.WidgetConfigActivity"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_root"
+    android:previewLayout="@layout/widget_preview"
     android:minWidth="180dp"
     android:minHeight="110dp"
     android:minResizeWidth="120dp"

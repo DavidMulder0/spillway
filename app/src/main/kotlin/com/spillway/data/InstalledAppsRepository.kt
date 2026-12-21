@@ -9,6 +9,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import com.spillway.model.AppEntry
+import com.spillway.model.WidgetConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Collator
@@ -99,6 +100,47 @@ object InstalledAppsRepository {
     fun resolveUserHandle(context: Context, userSerialNumber: Long): UserHandle {
         val userManager = context.getSystemService(UserManager::class.java)
         return userManager?.getUserForSerialNumber(userSerialNumber) ?: Process.myUserHandle()
+    }
+
+    /**
+     * Repairs any [AppEntry.userSerialNumber] values that no longer exist on the current device.
+     * Returns [config] immediately without querying [LauncherApps] when all serials are valid.
+     */
+    fun normalizeUserSerials(context: Context, config: WidgetConfig): WidgetConfig {
+        val appContext = context.applicationContext
+        val userManager = appContext.getSystemService(UserManager::class.java) ?: return config
+        val primaryUser = Process.myUserHandle()
+        val primarySerial = userManager.getSerialNumberForUser(primaryUser)
+        val profiles = userManager.userProfiles.ifEmpty { listOf(primaryUser) }
+        val existingSerials = profiles.mapTo(HashSet()) { userManager.getSerialNumberForUser(it) }
+
+        val needsWork = config.groups.any { group ->
+            group.apps.any { it.userSerialNumber !in existingSerials }
+        }
+        if (!needsWork) return config
+
+        val launcherApps = appContext.getSystemService(LauncherApps::class.java) ?: return config
+        val availableApps = mutableListOf<AvailableProfileApp>()
+        for (profile in profiles) {
+            val serial = userManager.getSerialNumberForUser(profile)
+            val activities = runCatching {
+                launcherApps.getActivityList(null, profile).orEmpty()
+            }.getOrDefault(emptyList())
+            for (info in activities) {
+                availableApps += AvailableProfileApp(
+                    packageName = info.componentName.packageName,
+                    activityName = info.componentName.className,
+                    userSerialNumber = serial
+                )
+            }
+        }
+
+        return AppEntrySerialNormalizer.normalize(
+            config = config,
+            existingProfileSerials = existingSerials,
+            primarySerial = primarySerial,
+            installedApps = availableApps
+        )
     }
 
     fun loadBadgedIconDrawable(
