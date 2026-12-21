@@ -15,5 +15,5 @@
     <string name="privacy_point_notifications_body">When you grant Notification Access, Spillway reads active notifications solely to display them in your home screen widget and open or dismiss them when tapped. Notification content is held temporarily in memory only—never saved to disk and never transmitted off your device.</string>
     <string name="privacy_point_local_config_title">Local configuration only:</string>
     <string name="privacy_point_local_config_body">Your widget settings (selected apps, groups, layout, and appearance) are stored solely in Spillway\'s private local app storage on your device.</string>
-    <string name="version_label">Version %1$s · built %2$s</string>
+    <string name="version_label">Version %1$s</string>
 </resources>

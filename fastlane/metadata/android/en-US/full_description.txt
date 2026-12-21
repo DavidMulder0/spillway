@@ -1,0 +1,19 @@
+Spillway puts a calm, scrollable, transparent app and notification list directly on your home screen as a widget — keeping your stock launcher, gesture navigation, and recents switching intact (especially helpful on Xiaomi HyperOS).
+
+Features:
+* Organize apps into ordered groups (invisible in the widget — no headers or dividers)
+* Collapsible groups pack quiet apps into compact horizontal icon rows
+* Apps with active notifications automatically expand with up to 3 preview lines
+* Tap a notification to open the app and dismiss it instantly
+* Customize size (XXS–XXL), alignment, text/shadow contrast, background, and icons (including icon packs, monochrome tints, and per-app renames)
+* Independent layouts for multiple widgets, including Work Profile and Dual Apps
+* 100% offline: no INTERNET permission, no ads, no accounts, no analytics, and notifications are kept in memory only
+
+Permissions & Compatibility:
+* Requires Android 17 (API 37) to use modern native widget APIs.
+* Requests Notification Access solely to display live notifications in your widget and open or dismiss them when tapped.
+* Offers an optional battery-optimization exemption shortcut to help keep the notification listener running reliably on Xiaomi HyperOS.
+
+Source code: https://github.com/DavidMulder0/spillway
+
+Disclaimer: Spillway is an independent, fan-inspired project and is not affiliated with, endorsed by, or connected to Niagara Launcher.

@@ -1,0 +1,8 @@
+Initial release of Spillway:
+* Minimalist, scrollable app & notification list widget
+* Collapsible icon rows for quiet apps that expand with notifications
+* Live inline notifications (0–3 lines per app) with instant tap-to-open & clear
+* XXS–XXL sizing, alignment, text/shadow, background, and label controls
+* System icons, icon packs, monochrome styles, and per-app overrides
+* Work Profile & Dual Apps support + HyperOS setup shortcuts
+* 100% offline — no internet permission, no data collection

@@ -16,7 +16,7 @@ Spillway is an **Android 17 (`minSdk = 37`, `targetSdk = 37`, `compileSdk = 37.0
   ./gradlew installDebug
   ```
 - **Local Toolchain**:
-  - OpenJDK 21: `/opt/homebrew/opt/openjdk@21` (auto-detected by `./gradlew` and `gradle.properties`)
+  - OpenJDK 21: `/opt/homebrew/opt/openjdk@21` — configure via `JAVA_HOME` or `~/.gradle/gradle.properties`. **Never** commit `org.gradle.java.home` or other machine-specific paths to the repo's `gradle.properties` (breaks Linux/CI/F-Droid builds).
   - Android SDK: `~/Library/Android/sdk` (`platforms/android-37.0`, `build-tools/37.0.0`, `platform-tools`)
   - Android CLI: `~/.local/bin/android`
 

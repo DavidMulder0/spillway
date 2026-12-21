@@ -29,10 +29,8 @@ fun AppVersionFooter(
             "unknown"
         }
     }
-    val buildTimestamp = stringResource(R.string.build_timestamp)
-
     Text(
-        text = stringResource(R.string.version_label, versionName, buildTimestamp),
+        text = stringResource(R.string.version_label, versionName),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
