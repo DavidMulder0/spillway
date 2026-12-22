@@ -253,7 +253,9 @@ data class WidgetConfig(
     val alignment: WidgetAlignment = WidgetAlignment.LEFT,
     val appLabelVisibility: AppLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS,
     val iconStyle: IconStyle = IconStyle.System,
-    val groups: List<AppGroup> = emptyList()
+    val groups: List<AppGroup> = emptyList(),
+    /** When true, renders hardcoded demo notifications with real device/icon-pack icons. */
+    val isDemo: Boolean = false
 ) {
     val totalAppCount: Int
         get() = groups.sumOf { it.apps.size }

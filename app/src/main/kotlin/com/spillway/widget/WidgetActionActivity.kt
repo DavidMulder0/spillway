@@ -107,7 +107,8 @@ class WidgetActionActivity : Activity() {
 
         // 1. Optimistically dismiss & collapse widget SYNCHRONOUSLY while Xiaomi Home is still visible
         //    and our trampoline Activity holds foreground priority.
-        if (sbnKey != null && (target == null || target.isClearable)) {
+        val isDemoKey = sbnKey != null && sbnKey.startsWith(DemoWidgetProvider.DEMO_KEY_PREFIX)
+        if (sbnKey != null && !isDemoKey && (target == null || target.isClearable)) {
             NotificationRepository.removeNotificationOptimistically(sbnKey)
             WidgetRenderer.updateAllWidgets(applicationContext)
 

@@ -1,6 +1,8 @@
 package com.spillway.ui.components
 
 import android.content.pm.PackageManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +18,8 @@ import com.spillway.R
 
 @Composable
 fun AppVersionFooter(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val versionName = remember(context) {
@@ -29,6 +32,15 @@ fun AppVersionFooter(
             "unknown"
         }
     }
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
     Text(
         text = stringResource(R.string.version_label, versionName),
         style = MaterialTheme.typography.labelSmall,
@@ -36,6 +48,7 @@ fun AppVersionFooter(
         textAlign = TextAlign.Center,
         modifier = modifier
             .fillMaxWidth()
+            .then(clickModifier)
             .padding(vertical = 4.dp)
     )
 }

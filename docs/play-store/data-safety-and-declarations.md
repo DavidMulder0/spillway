@@ -6,7 +6,7 @@ Use this guide when filling out **Policy and programs → App content** in Googl
 
 ## 1. Privacy Policy
 
-- **Privacy policy URL:** `[PRIVACY_POLICY_URL]` *(host `privacy-policy.md` as a public HTTPS page, e.g., via GitHub Pages)*
+- **Privacy policy URL:** `https://spillway.apriol.com/privacy.html`
 
 ---
 

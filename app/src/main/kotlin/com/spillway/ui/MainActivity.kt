@@ -264,7 +264,9 @@ private fun WidgetsDashboardScreen(
     var showSetupSheet by remember { mutableStateOf(false) }
     var pendingDiscardId by remember { mutableStateOf<Int?>(null) }
     val showSetupBanner = !hasNotifAccess || !hasUnrestrictedBattery
-    val exportableCount = activeWidgetIds.size + orphanedConfigs.size
+    val exportableCount = remember(activeWidgetIds, orphanedConfigs, configRevision) {
+        activeWidgetIds.count { !store.load(it).isDemo } + orphanedConfigs.count { !it.isDemo }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -661,6 +663,9 @@ private fun WidgetSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (config.isDemo) {
+                    StyleMetaPill(label = "Demo")
+                }
                 StyleMetaPill(label = config.size.displayLabel)
                 StyleMetaPill(label = iconLabel)
                 StyleMetaPill(label = "$textToneLabel text")

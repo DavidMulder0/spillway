@@ -106,6 +106,7 @@ object WidgetRenderer {
         val packages = HashSet<String>()
         for (id in ids) {
             val config = store.load(id)
+            if (config.isDemo) continue
             for (group in config.groups) {
                 for (app in group.apps) {
                     packages.add(app.packageName)
@@ -126,6 +127,7 @@ object WidgetRenderer {
         val store = WidgetConfigStore(appContext)
         for (id in ids) {
             val config = store.load(id)
+            if (config.isDemo) continue
             val affectsWidget = config.groups.any { group ->
                 group.apps.any { app -> app.packageProfileKey in changedKeys }
             }
@@ -216,8 +218,12 @@ object WidgetRenderer {
 
         val options = manager.getAppWidgetOptions(appWidgetId)
         val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-        val hasAccess = NotificationRepository.isNotificationAccessGranted(appContext)
-        val notifications = NotificationRepository.summaries.value
+        val hasAccess = config.isDemo || NotificationRepository.isNotificationAccessGranted(appContext)
+        val notifications = if (config.isDemo) {
+            DemoWidgetProvider.buildDemoNotifications(config)
+        } else {
+            NotificationRepository.summaries.value
+        }
         val networkCondition = NetworkStateMonitor.getCurrentCondition(appContext)
 
         val rows = WidgetRowBuilder.buildRows(

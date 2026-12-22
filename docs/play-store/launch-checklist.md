@@ -7,8 +7,8 @@ A practical checklist grounded in Spillway's current codebase (`app/build.gradle
 ## 1. Repository & Legal Prep
 
 - [ ] Choose and add an open-source `LICENSE` file at the repository root.
-- [ ] Replace `[LICENSE_NAME]`, `[GITHUB_REPO_URL]`, `[PRIVACY_POLICY_URL]`, `[WEBSITE_URL]`, and `[EFFECTIVE_DATE]` in `docs/play-store/`.
-- [ ] Host `docs/play-store/privacy-policy.md` at a public HTTPS URL (e.g., GitHub Pages or a dedicated site). Confirm it loads without login.
+- [ ] Replace remaining placeholders (`[LICENSE_NAME]`, `[GITHUB_REPO_URL]`, and `[EFFECTIVE_DATE]`) in `docs/play-store/`.
+- [x] Host `docs/play-store/privacy-policy.md` at a public HTTPS URL (`https://spillway.apriol.com/privacy.html`). Confirm it loads without login.
 
 ---
 

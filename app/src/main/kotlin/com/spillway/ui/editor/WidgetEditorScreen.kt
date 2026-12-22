@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,6 +82,7 @@ import com.spillway.ui.components.InfoCircleIcon
 import com.spillway.ui.components.SetupAboutSheet
 import com.spillway.ui.components.SetupWarningBanner
 import com.spillway.ui.xiaomi.XiaomiPermissionHelper
+import com.spillway.widget.DemoWidgetProvider
 import kotlin.math.round
 
 private enum class EditorTab(val label: String) {
@@ -118,6 +120,9 @@ fun WidgetEditorScreen(
 
     var selectedTab by remember { mutableIntStateOf(EditorTab.APPS.ordinal) }
     var showSetupSheet by remember { mutableStateOf(false) }
+    var demoModeUnlocked by remember(context) {
+        mutableStateOf(DemoWidgetProvider.isDemoModeUnlocked(context))
+    }
 
     var hasNotifAccess by remember {
         mutableStateOf(NotificationRepository.isNotificationAccessGranted(context))
@@ -217,6 +222,17 @@ fun WidgetEditorScreen(
                     textColor = config.textColor,
                     hasNotifAccess = hasNotifAccess,
                     hasUnrestrictedBattery = hasUnrestrictedBattery,
+                    showDemoControls = demoModeUnlocked || config.isDemo,
+                    isDemo = config.isDemo,
+                    canLoadDemoApps = installedApps != null,
+                    onToggleDemo = { enabled -> config = config.copy(isDemo = enabled) },
+                    onLoadDemoApps = {
+                        val apps = installedApps ?: return@AppsTab
+                        config = config.copy(
+                            isDemo = true,
+                            groups = DemoWidgetProvider.buildDemoGroups(apps)
+                        )
+                    },
                     onSetupBannerClick = { showSetupSheet = true },
                     onAddGroup = {
                         val nextNumber = config.groups.size + 1
@@ -284,7 +300,10 @@ fun WidgetEditorScreen(
 
     // Setup & About modal sheet (Xiaomi checklist, Privacy statement, Version footer)
     if (showSetupSheet) {
-        SetupAboutSheet(onDismiss = { showSetupSheet = false })
+        SetupAboutSheet(
+            onDismiss = { showSetupSheet = false },
+            onDemoModeChanged = { unlocked -> demoModeUnlocked = unlocked }
+        )
     }
 
     // Searchable App Picker Bottom Sheet
@@ -550,6 +569,11 @@ private fun AppsTab(
     textColor: ToneColor,
     hasNotifAccess: Boolean,
     hasUnrestrictedBattery: Boolean,
+    showDemoControls: Boolean,
+    isDemo: Boolean,
+    canLoadDemoApps: Boolean,
+    onToggleDemo: (Boolean) -> Unit,
+    onLoadDemoApps: () -> Unit,
     onSetupBannerClick: () -> Unit,
     onAddGroup: () -> Unit,
     onMoveGroup: (from: Int, to: Int) -> Unit,
@@ -645,6 +669,53 @@ private fun AppsTab(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("+ Add Group")
+        }
+
+        if (showDemoControls) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Demo widget",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Shows hardcoded notifications with real app icons for screenshots.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = isDemo,
+                            onCheckedChange = onToggleDemo
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onLoadDemoApps,
+                        enabled = canLoadDemoApps,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Load Demo Apps")
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))

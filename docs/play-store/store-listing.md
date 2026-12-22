@@ -69,7 +69,7 @@ Spillway is an independent, fan-inspired project and is not affiliated with, end
 ## Store Listing Contact Details
 
 - **Email address:** `david@apriol.com`
-- **Website (optional):** `[WEBSITE_URL]` (or `[GITHUB_REPO_URL]`)
+- **Website (optional):** `https://spillway.apriol.com/`
 - **Phone number (optional):** Leave blank unless required by your developer account verification settings.
 
 ---

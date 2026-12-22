@@ -16,15 +16,14 @@ Complete documentation for publishing **Spillway** on Google Play.
 | Developer | David Mulder |
 | Contact email | `david@apriol.com` |
 | Source repository | `[GITHUB_REPO_URL]` |
-| Privacy policy URL | `[PRIVACY_POLICY_URL]` |
+| Privacy policy URL | `https://spillway.apriol.com/privacy.html` |
+| Website URL | `https://spillway.apriol.com/` |
 
 ## Placeholders to Fill Before Publishing
 
 Search this folder for `[` to confirm every placeholder is replaced:
 
-- `[PRIVACY_POLICY_URL]` — Public HTTPS URL hosting `privacy-policy.md` (e.g., GitHub Pages).
 - `[GITHUB_REPO_URL]` — Public repository URL so users can inspect the source code.
-- `[WEBSITE_URL]` — Optional developer/project website for the Play Console store listing.
 - `[EFFECTIVE_DATE]` — Date you publish the privacy policy (e.g., `December 20, 2026`).
 - `[LICENSE_NAME]` — Open-source license chosen for the repo (e.g., `MIT License` or `GPLv3`).
 

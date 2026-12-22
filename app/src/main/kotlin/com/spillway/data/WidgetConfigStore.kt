@@ -102,17 +102,18 @@ class WidgetConfigStore(
 
     /**
      * Collects all active widget configs (in sorted ID order) followed by any saved (orphaned)
-     * configs, avoiding duplicate IDs.
+     * configs, avoiding duplicate IDs and excluding demo widgets by default.
      */
     @Synchronized
     fun collectExportableConfigs(
         activeWidgetIds: Collection<Int>,
-        includeEmptyOrphans: Boolean = false
+        includeEmptyOrphans: Boolean = false,
+        includeDemo: Boolean = false
     ): List<WidgetConfig> {
         val activeSet = activeWidgetIds.toSortedSet()
         val activeConfigs = activeSet.map { load(it) }
         val orphanConfigs = listOrphanedConfigs(activeSet, includeEmpty = includeEmptyOrphans)
-        return activeConfigs + orphanConfigs
+        return (activeConfigs + orphanConfigs).filter { includeDemo || !it.isDemo }
     }
 
     /**
