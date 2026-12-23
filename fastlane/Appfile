@@ -1,0 +1,14 @@
+package_name("com.spillway")
+
+json_key = ENV["SUPPLY_JSON_KEY"]
+if json_key.nil? || json_key.empty?
+  props_path = File.expand_path("../keystore.properties", __dir__)
+  if File.exist?(props_path)
+    File.foreach(props_path) do |line|
+      key, value = line.split("=", 2)
+      json_key = value.strip if key&.strip == "playJsonKey" && value && !value.strip.empty?
+    end
+  end
+end
+
+json_key_file(File.expand_path(json_key)) if json_key && !json_key.empty?

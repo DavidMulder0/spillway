@@ -2,6 +2,8 @@ package com.spillway.data
 
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
+import com.spillway.model.GroupDisplayMode
+import com.spillway.model.IconOverride
 import com.spillway.model.AppLabelVisibility
 import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
@@ -282,6 +284,49 @@ class WidgetConfigStoreTest {
             // Imported configs are stored and loadable
             assertEquals(WidgetSize.XL, store.load(imported[0].appWidgetId).size)
             assertEquals(WidgetSize.L, store.load(imported[1].appWidgetId).size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `persists folder displayMode and folderIconOverride and reads legacy collapsible json`() {
+        val tempDir = Files.createTempDirectory("spillway_store_folder_test").toFile()
+        try {
+            val store = WidgetConfigStore(tempDir)
+            val cfg = WidgetConfig(
+                appWidgetId = 42,
+                groups = listOf(
+                    AppGroup(
+                        id = "f1",
+                        name = "Social",
+                        displayMode = GroupDisplayMode.FOLDER,
+                        folderIconOverride = IconOverride("com.pack", "folder_social")
+                    )
+                )
+            )
+            store.save(cfg)
+            WidgetConfigStore.clearCache()
+            val loaded = store.load(42)
+            assertEquals(GroupDisplayMode.FOLDER, loaded.groups[0].effectiveDisplayMode)
+            assertEquals(IconOverride("com.pack", "folder_social"), loaded.groups[0].folderIconOverride)
+
+            // Legacy JSON without displayMode or folderIconOverride
+            val legacyFile = File(tempDir, "widget_43.json")
+            legacyFile.writeText(
+                """
+                {
+                  "appWidgetId": 43,
+                  "groups": [
+                    { "id": "leg", "name": "Tools", "isCollapsible": true, "apps": [] }
+                  ]
+                }
+                """.trimIndent()
+            )
+            WidgetConfigStore.clearCache()
+            val legacy = store.load(43)
+            assertEquals(GroupDisplayMode.ICON_ROW, legacy.groups[0].effectiveDisplayMode)
+            assertEquals(null, legacy.groups[0].folderIconOverride)
         } finally {
             tempDir.deleteRecursively()
         }

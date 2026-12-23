@@ -37,10 +37,10 @@ android {
 
     defaultConfig {
         applicationId = "com.spillway"
-        minSdk = 37
-        targetSdk = 37
-        versionCode = 3
-        versionName = "1.1"
+        minSdk = 36
+        targetSdk = 36
+        versionCode = 5
+        versionName = "1.4"
     }
 
     signingConfigs {
@@ -59,7 +59,8 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

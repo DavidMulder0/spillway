@@ -18,10 +18,12 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import com.spillway.R
 import com.spillway.data.IconPackFilter
 import com.spillway.data.IconPackRepository
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.model.AppEntry
+import com.spillway.model.IconOverride
 import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
@@ -107,6 +109,128 @@ object IconBadgeRenderer {
 
         val badgeScale = (size.iconSizeDp / BASELINE_XS_ICON_DP).coerceIn(0.8f, 1.75f)
         return overlayOverflowCountBadge(baseBitmap, totalNotificationCount, density * badgeScale)
+    }
+
+    /**
+     * Renders a folder icon bitmap, resolving in priority order:
+     * 1. Explicit [folderIconOverride] from any icon pack
+     * 2. Auto-discovered folder drawable from the widget's active [IconStyle.IconPack]
+     * 3. Built-in [R.drawable.ic_folder_default] vector tinted to match text/monochrome style
+     */
+    fun getFolderIconBitmap(
+        context: Context,
+        groupId: String,
+        folderIconOverride: IconOverride?,
+        size: WidgetSize = WidgetSize.XS,
+        totalNotificationCount: Int = 0,
+        visibleNotificationCount: Int = totalNotificationCount,
+        iconStyle: IconStyle = IconStyle.System,
+        textColor: ToneColor = ToneColor.WHITE
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        val sizePx = (size.iconSizeDp * density).roundToInt().coerceIn(28, 192)
+        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val styleKey = when (iconStyle) {
+            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:${if (isNight) "D" else "L"}"
+            is IconStyle.System -> "${iconStyle.cacheKey}:${textColor.name}"
+            else -> iconStyle.cacheKey
+        }
+        val cacheKey = "${folderIconOverride?.cacheKey ?: styleKey}|folder:$groupId@$sizePx"
+
+        val baseBitmap = synchronized(baseIconCache) {
+            baseIconCache.get(cacheKey)
+        } ?: renderBaseFolderIcon(
+            context = context,
+            folderIconOverride = folderIconOverride,
+            sizePx = sizePx,
+            densityDpi = densityDpi,
+            iconStyle = iconStyle,
+            textColor = textColor,
+            isNight = isNight
+        ).also { rendered ->
+            synchronized(baseIconCache) {
+                baseIconCache.put(cacheKey, rendered)
+            }
+        }
+
+        if (totalNotificationCount <= visibleNotificationCount) {
+            return baseBitmap
+        }
+
+        val badgeScale = (size.iconSizeDp / BASELINE_XS_ICON_DP).coerceIn(0.8f, 1.75f)
+        return overlayOverflowCountBadge(baseBitmap, totalNotificationCount, density * badgeScale)
+    }
+
+    private fun renderBaseFolderIcon(
+        context: Context,
+        folderIconOverride: IconOverride?,
+        sizePx: Int,
+        densityDpi: Int,
+        iconStyle: IconStyle,
+        textColor: ToneColor,
+        isNight: Boolean
+    ): Bitmap {
+        folderIconOverride?.let { ovr ->
+            val d = IconPackRepository.loadDrawableByName(context, ovr.packPackage, ovr.drawableName, densityDpi)
+            if (d != null) {
+                return drawDrawableToBitmap(d, sizePx)
+            }
+        }
+
+        if (iconStyle is IconStyle.IconPack) {
+            val packFolder = IconPackRepository.loadDefaultFolderDrawable(
+                context = context,
+                packPackage = iconStyle.packageName,
+                densityDpi = densityDpi
+            )
+            if (packFolder != null) {
+                return drawDrawableToBitmap(packFolder, sizePx)
+            }
+        }
+
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val (fgColor, bgColor, shape) = when (iconStyle) {
+            is IconStyle.Monochrome -> {
+                val (fg, bg) = resolveMonochromeColors(context, iconStyle.tint, textColor, isNight)
+                Triple(fg, bg, iconStyle.shape)
+            }
+            else -> {
+                val fg = if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
+                Triple(fg, Color.TRANSPARENT, IconShape.GLYPH_ONLY)
+            }
+        }
+
+        if (shape != IconShape.GLYPH_ONLY) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+            val inset = sizePx * 0.02f
+            val bounds = RectF(inset, inset, sizePx - inset, sizePx - inset)
+            canvas.drawPath(buildShapePath(shape, bounds), bgPaint)
+        }
+
+        val vector = runCatching {
+            context.resources.getDrawable(R.drawable.ic_folder_default, context.theme)?.mutate()
+        }.getOrNull()
+        if (vector != null) {
+            vector.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
+            val glyphScale = if (shape == IconShape.GLYPH_ONLY) 0.90f else 0.56f
+            val glyphSize = (sizePx * glyphScale).roundToInt()
+            val offset = (sizePx - glyphSize) / 2
+            vector.setBounds(offset, offset, offset + glyphSize, offset + glyphSize)
+            vector.draw(canvas)
+        }
+        return bitmap
+    }
+
+    private fun drawDrawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun renderBaseIcon(

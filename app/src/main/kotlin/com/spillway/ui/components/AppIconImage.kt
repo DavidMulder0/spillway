@@ -18,11 +18,66 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spillway.model.AppEntry
+import com.spillway.model.IconOverride
 import com.spillway.model.IconStyle
 import com.spillway.model.ToneColor
 import com.spillway.widget.IconBadgeRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+@Composable
+fun FolderIconImage(
+    groupId: String,
+    groupName: String,
+    folderIconOverride: IconOverride?,
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+    iconStyle: IconStyle = IconStyle.System,
+    textColor: ToneColor = ToneColor.WHITE
+) {
+    val context = LocalContext.current
+    val imageBitmapState = produceState<ImageBitmap?>(
+        initialValue = null,
+        groupId,
+        folderIconOverride,
+        iconStyle,
+        textColor
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                IconBadgeRenderer.getFolderIconBitmap(
+                    context = context,
+                    groupId = groupId,
+                    folderIconOverride = folderIconOverride,
+                    iconStyle = iconStyle,
+                    textColor = textColor
+                ).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    val bitmap = imageBitmapState.value
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = groupName,
+            modifier = modifier.size(size)
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = groupName.take(1).uppercase().ifEmpty { "F" },
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+    }
+}
 
 @Composable
 fun AppIconImage(

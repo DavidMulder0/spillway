@@ -3,6 +3,8 @@ package com.spillway.widget
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
 import com.spillway.model.AppLabelVisibility
+import com.spillway.model.GroupDisplayMode
+import com.spillway.model.IconOverride
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
 import com.spillway.model.NetworkCondition
@@ -429,5 +431,186 @@ class WidgetRowBuilderTest {
             minWidthDp = 320
         )
         assertNotEquals(tenRow.stableId, (mutatedRows[1] as WidgetRow.NotificationAppRow).stableId)
+    }
+
+    @Test
+    fun `folder group with no notifications emits single FolderAppRow`() {
+        val group = AppGroup(
+            id = "social",
+            name = "Social",
+            displayMode = GroupDisplayMode.FOLDER,
+            folderIconOverride = IconOverride("com.pack", "folder_chat"),
+            apps = listOf(app(1), app(2), app(3))
+        )
+        val config = WidgetConfig(appWidgetId = 70, groups = listOf(group))
+
+        val rows = WidgetRowBuilder.buildRows(config, emptyMap(), true, 300)
+        assertEquals(1, rows.size)
+        val folderRow = rows[0] as WidgetRow.FolderAppRow
+        assertEquals("social", folderRow.groupId)
+        assertEquals("Social", folderRow.groupName)
+        assertEquals(IconOverride("com.pack", "folder_chat"), folderRow.folderIconOverride)
+    }
+
+    @Test
+    fun `folder group aggregates newest-first across apps respects maxNotifications and caps at 10`() {
+        val a1 = app(1).copy(maxNotifications = 2)
+        val a2 = app(2).copy(maxNotifications = 0) // muted
+        val a3 = app(3).copy(maxNotifications = 10)
+        val group = AppGroup(
+            id = "inbox",
+            name = "Inbox",
+            displayMode = GroupDisplayMode.FOLDER,
+            apps = listOf(a1, a2, a3)
+        )
+        val config = WidgetConfig(appWidgetId = 71, groups = listOf(group))
+
+        val nA1 = AppNotificationSummary(
+            allNotifications = listOf(
+                FilteredNotification("k1", "A1-1", "Newest", postTime = 5000L, autoCancel = true),
+                FilteredNotification("k2", "A1-2", "Middle", postTime = 3450L, autoCancel = true),
+                FilteredNotification("k3", "A1-3", "Over cap", postTime = 4500L, autoCancel = true)
+            )
+        )
+        val nA2 = AppNotificationSummary(
+            allNotifications = listOf(
+                FilteredNotification("m1", "Muted", "Should not appear", postTime = 9999L, autoCancel = true)
+            )
+        )
+        val nA3 = AppNotificationSummary(
+            allNotifications = (1..10).map { idx ->
+                FilteredNotification(
+                    sbnKey = "c$idx",
+                    title = "A3-$idx",
+                    body = "Body $idx",
+                    postTime = (4000 - idx * 100).toLong(),
+                    autoCancel = true
+                )
+            }
+        )
+
+        val rows = WidgetRowBuilder.buildRows(
+            config = config,
+            notifications = mapOf(
+                a1.packageProfileKey to nA1,
+                a2.packageProfileKey to nA2,
+                a3.packageProfileKey to nA3
+            ),
+            hasNotificationAccess = true,
+            minWidthDp = 300
+        )
+
+        assertEquals(1, rows.size)
+        val row = rows[0] as WidgetRow.FolderNotificationRow
+        assertEquals(10, row.notifications.size)
+        // Total includes count-only app a2 (3 from a1 + 1 from a2 + 10 from a3 = 14)
+        assertEquals(14, row.totalNotificationCount)
+        // Sorted strictly newest-first across a1 and a3
+        assertEquals("k1", row.notifications[0].notification.sbnKey)
+        assertEquals(a1, row.notifications[0].app)
+        assertEquals("c1", row.notifications[1].notification.sbnKey)
+        assertEquals(a3, row.notifications[1].app)
+        assertEquals("k2", row.notifications.find { it.app == a1 && it.notification.sbnKey == "k2" }?.notification?.sbnKey)
+        assertTrue(row.notifications.none { it.app == a2 })
+    }
+
+    @Test
+    fun `folder stableId changes on name override or notification mutations and popup rows match individual apps`() {
+        val a1 = app(1)
+        val a2 = app(2)
+        val group = AppGroup(
+            id = "f1",
+            name = "Media",
+            displayMode = GroupDisplayMode.FOLDER,
+            apps = listOf(a1, a2)
+        )
+        val config = WidgetConfig(appWidgetId = 72, groups = listOf(group))
+        val notifs = mapOf(a1.packageProfileKey to notifSummary(1))
+
+        val idBase = WidgetRowBuilder.buildRows(config, notifs, true, 300).single().stableId
+        val idRenamed = WidgetRowBuilder.buildRows(
+            config.copy(groups = listOf(group.copy(name = "Music"))),
+            notifs,
+            true,
+            300
+        ).single().stableId
+        val idIcon = WidgetRowBuilder.buildRows(
+            config.copy(groups = listOf(group.copy(folderIconOverride = IconOverride("p", "folder")))),
+            notifs,
+            true,
+            300
+        ).single().stableId
+        assertNotEquals(idBase, idRenamed)
+        assertNotEquals(idBase, idIcon)
+
+        val popupRows = WidgetRowBuilder.buildFolderPopupRows(config, group, notifs)
+        assertEquals(2, popupRows.size)
+        assertTrue(popupRows[0] is WidgetRow.NotificationAppRow)
+        assertTrue(popupRows[1] is WidgetRow.StandardAppRow)
+    }
+
+    @Test
+    fun `maxNotifications 0 hides text lines while preserving badge counts and updating stableId`() {
+        val countOnlyA = app(1).copy(maxNotifications = 0)
+        val countOnlyB = app(2).copy(maxNotifications = 0)
+        val notifs3 = mapOf(countOnlyA.packageProfileKey to notifSummary(3))
+        val notifs5 = mapOf(countOnlyA.packageProfileKey to notifSummary(5))
+
+        // APPS mode -> StandardAppRow carries totalNotificationCount and updates stableId
+        val appsConfig = WidgetConfig(
+            appWidgetId = 80,
+            groups = listOf(AppGroup(id = "apps", name = "Apps", apps = listOf(countOnlyA)))
+        )
+        val appsRow3 = WidgetRowBuilder.buildRows(appsConfig, notifs3, true, 300).single() as WidgetRow.StandardAppRow
+        val appsRow5 = WidgetRowBuilder.buildRows(appsConfig, notifs5, true, 300).single() as WidgetRow.StandardAppRow
+        assertEquals(3, appsRow3.totalNotificationCount)
+        assertEquals(5, appsRow5.totalNotificationCount)
+        assertNotEquals(appsRow3.stableId, appsRow5.stableId)
+
+        // ICON_ROW mode -> stays in CollapsedIconsRow with notificationCounts and updates stableId
+        val iconRowConfig = WidgetConfig(
+            appWidgetId = 81,
+            groups = listOf(
+                AppGroup(
+                    id = "icons",
+                    name = "Icons",
+                    displayMode = GroupDisplayMode.ICON_ROW,
+                    apps = listOf(countOnlyA, countOnlyB)
+                )
+            )
+        )
+        val collapsed3 = WidgetRowBuilder.buildRows(iconRowConfig, notifs3, true, 300).single() as WidgetRow.CollapsedIconsRow
+        val collapsed5 = WidgetRowBuilder.buildRows(iconRowConfig, notifs5, true, 300).single() as WidgetRow.CollapsedIconsRow
+        assertEquals(mapOf(countOnlyA.uniqueKey to 3), collapsed3.notificationCounts)
+        assertEquals(mapOf(countOnlyA.uniqueKey to 5), collapsed5.notificationCounts)
+        assertNotEquals(collapsed3.stableId, collapsed5.stableId)
+
+        // FOLDER mode -> all count-only apps emit FolderAppRow with aggregated count and updated stableId
+        val folderConfig = WidgetConfig(
+            appWidgetId = 82,
+            groups = listOf(
+                AppGroup(
+                    id = "folder",
+                    name = "Folder",
+                    displayMode = GroupDisplayMode.FOLDER,
+                    apps = listOf(countOnlyA, countOnlyB)
+                )
+            )
+        )
+        val folder3 = WidgetRowBuilder.buildRows(folderConfig, notifs3, true, 300).single() as WidgetRow.FolderAppRow
+        val folder5 = WidgetRowBuilder.buildRows(folderConfig, notifs5, true, 300).single() as WidgetRow.FolderAppRow
+        assertEquals(3, folder3.totalNotificationCount)
+        assertEquals(5, folder5.totalNotificationCount)
+        assertNotEquals(folder3.stableId, folder5.stableId)
+    }
+
+    @Test
+    fun `legacy isCollapsible resolves to ICON_ROW when displayMode is null`() {
+        assertEquals(GroupDisplayMode.ICON_ROW, AppGroup(name = "Legacy", isCollapsible = true).effectiveDisplayMode)
+        assertEquals(GroupDisplayMode.APPS, AppGroup(name = "Default", isCollapsible = false).effectiveDisplayMode)
+        assertEquals(
+            GroupDisplayMode.FOLDER,
+            AppGroup(name = "Folder", isCollapsible = true, displayMode = GroupDisplayMode.FOLDER).effectiveDisplayMode
+        )
     }
 }

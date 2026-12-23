@@ -94,9 +94,26 @@ object IconPackRepository {
             context.packageManager.getResourcesForApplication(packPackage)
         }.getOrNull() ?: return null
 
-        val parsed = loadFilterFromResources(packResources, packPackage)
+        val parsedFilter = loadFilterFromResources(packResources, packPackage)
             ?: loadFilterFromAssets(packResources)
             ?: IconPackFilter()
+
+        val (extraDrawables, folderCategoryDrawables) = loadDrawableXmlFromResources(packResources, packPackage)
+            ?: loadDrawableXmlFromAssets(packResources)
+            ?: (emptySet<String>() to emptyList())
+
+        val parsed = if (extraDrawables.isEmpty() && folderCategoryDrawables.isEmpty()) {
+            parsedFilter
+        } else {
+            val merged = sortedSetOf<String>().apply {
+                addAll(parsedFilter.allDrawableNames)
+                addAll(extraDrawables)
+            }
+            parsedFilter.copy(
+                allDrawableNames = merged,
+                folderCategoryDrawables = folderCategoryDrawables
+            )
+        }
 
         synchronized(filterCache) {
             filterCache.put(packPackage, parsed)
@@ -142,6 +159,38 @@ object IconPackRepository {
         return filter.allDrawableNames.toList()
     }
 
+    /**
+     * Returns drawable names likely representing folders (from `drawable.xml` folder categories
+     * plus common folder naming conventions) so the folder icon picker can surface them first.
+     */
+    fun listPackFolderSuggestions(context: Context, packPackage: String): List<String> {
+        val filter = getPackFilter(context, packPackage) ?: return emptyList()
+        val ordered = LinkedHashSet<String>()
+        val lowerMap = HashMap<String, String>(filter.allDrawableNames.size)
+        for (name in filter.allDrawableNames) lowerMap.putIfAbsent(name.lowercase(), name)
+        for (preferred in IconPackFilter.PREFERRED_FOLDER_NAMES) {
+            lowerMap[preferred]?.let { ordered.add(it) }
+        }
+        ordered.addAll(filter.folderCategoryDrawables)
+        for (name in filter.allDrawableNames) {
+            val lower = name.lowercase()
+            if (lower == "folder" || lower.startsWith("folder_") || lower.startsWith("ic_folder")) {
+                ordered.add(name)
+            }
+        }
+        return ordered.toList()
+    }
+
+    fun loadDefaultFolderDrawable(
+        context: Context,
+        packPackage: String,
+        densityDpi: Int = context.resources.displayMetrics.densityDpi
+    ): Drawable? {
+        val filter = getPackFilter(context, packPackage) ?: return null
+        val drawableName = filter.resolveDefaultFolderDrawable() ?: return null
+        return loadDrawableByName(context, packPackage, drawableName, densityDpi)
+    }
+
     fun loadDrawableByName(
         context: Context,
         packPackage: String,
@@ -169,6 +218,56 @@ object IconPackRepository {
             val parser: XmlResourceParser = resources.getXml(xmlId)
             parser.use { parseFromXmlResourceParser(it) }
         }.getOrNull()
+    }
+
+    private fun loadDrawableXmlFromAssets(resources: Resources): Pair<Set<String>, List<String>>? {
+        return runCatching {
+            resources.assets.open("drawable.xml").bufferedReader(Charsets.UTF_8).use { reader ->
+                IconPackFilter.parseDrawableXml(reader.readText())
+            }
+        }.getOrNull()
+    }
+
+    private fun loadDrawableXmlFromResources(
+        resources: Resources,
+        packPackage: String
+    ): Pair<Set<String>, List<String>>? {
+        val xmlId = resources.getIdentifier("drawable", "xml", packPackage)
+        if (xmlId == 0) return null
+        return runCatching {
+            val parser: XmlResourceParser = resources.getXml(xmlId)
+            parser.use { parseDrawableXmlFromParser(it) }
+        }.getOrNull()
+    }
+
+    private fun parseDrawableXmlFromParser(parser: XmlResourceParser): Pair<Set<String>, List<String>> {
+        val drawables = sortedSetOf<String>()
+        val folderDrawables = LinkedHashSet<String>()
+        var inFolderCategory = false
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG) {
+                when (parser.name?.lowercase()) {
+                    "category" -> {
+                        val title = parser.getAttributeValue(null, "title").orEmpty()
+                        inFolderCategory = title.contains("folder", ignoreCase = true)
+                    }
+
+                    "item" -> {
+                        val drawable = parser.getAttributeValue(null, "drawable")?.trim()
+                        if (!drawable.isNullOrEmpty()) {
+                            drawables.add(drawable)
+                            if (inFolderCategory) {
+                                folderDrawables.add(drawable)
+                            }
+                        }
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return drawables to folderDrawables.toList()
     }
 
     private fun parseFromXmlResourceParser(parser: XmlResourceParser): IconPackFilter {

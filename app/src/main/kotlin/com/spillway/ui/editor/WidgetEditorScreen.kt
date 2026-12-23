@@ -36,6 +36,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -69,6 +72,7 @@ import com.spillway.data.InstalledAppInfo
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
+import com.spillway.model.GroupDisplayMode
 import com.spillway.model.IconStyle
 import com.spillway.model.NetworkCondition
 import com.spillway.model.ToneColor
@@ -78,6 +82,7 @@ import com.spillway.notification.NotificationRepository
 import com.spillway.ui.components.AppIconImage
 import com.spillway.ui.components.DragHandleIcon
 import com.spillway.ui.components.DragReorderColumn
+import com.spillway.ui.components.FolderIconImage
 import com.spillway.ui.components.InfoCircleIcon
 import com.spillway.ui.components.SetupAboutSheet
 import com.spillway.ui.components.SetupWarningBanner
@@ -146,6 +151,7 @@ fun WidgetEditorScreen(
     var installedIconPacks by remember { mutableStateOf<List<IconPackInfo>>(emptyList()) }
     var activePickerGroupId by remember { mutableStateOf<String?>(null) }
     var iconPickerTargetKey by remember { mutableStateOf<String?>(null) }
+    var folderIconPickerGroupId by remember { mutableStateOf<String?>(null) }
     var configuringAppKey by remember { mutableStateOf<String?>(null) }
     var renamingGroup by remember { mutableStateOf<AppGroup?>(null) }
     var networkDialogGroup by remember { mutableStateOf<AppGroup?>(null) }
@@ -249,9 +255,15 @@ fun WidgetEditorScreen(
                         mutable.add(to, moved)
                         config = config.copy(groups = mutable)
                     },
-                    onToggleCollapsible = { groupId, checked ->
-                        updateGroup(groupId) { it.copy(isCollapsible = checked) }
+                    onChangeDisplayMode = { groupId, mode ->
+                        updateGroup(groupId) {
+                            it.copy(
+                                displayMode = mode,
+                                isCollapsible = mode == GroupDisplayMode.ICON_ROW
+                            )
+                        }
                     },
+                    onFolderIconClick = { folderIconPickerGroupId = it.id },
                     onRenameGroup = { renamingGroup = it },
                     onNetworkVisibilityClick = { networkDialogGroup = it },
                     onDeleteGroup = { groupId ->
@@ -460,6 +472,24 @@ fun WidgetEditorScreen(
         )
     }
 
+    // Folder Icon Picker Sheet
+    val folderIconPickerGroup = config.groups.firstOrNull { it.id == folderIconPickerGroupId }
+    if (folderIconPickerGroup != null) {
+        IconPickerSheet(
+            title = "${folderIconPickerGroup.name} folder icon",
+            currentOverride = folderIconPickerGroup.folderIconOverride,
+            installedIconPacks = installedIconPacks,
+            globalIconStyle = config.iconStyle,
+            defaultButtonLabel = "Auto",
+            isFolderPicker = true,
+            onPick = { ovr ->
+                updateGroup(folderIconPickerGroup.id) { it.copy(folderIconOverride = ovr) }
+                folderIconPickerGroupId = null
+            },
+            onDismiss = { folderIconPickerGroupId = null }
+        )
+    }
+
     // Group Rename Dialog (for organizing inside the config screen)
     val targetRename = renamingGroup
     if (targetRename != null) {
@@ -577,7 +607,8 @@ private fun AppsTab(
     onSetupBannerClick: () -> Unit,
     onAddGroup: () -> Unit,
     onMoveGroup: (from: Int, to: Int) -> Unit,
-    onToggleCollapsible: (groupId: String, checked: Boolean) -> Unit,
+    onChangeDisplayMode: (groupId: String, mode: GroupDisplayMode) -> Unit,
+    onFolderIconClick: (AppGroup) -> Unit,
     onRenameGroup: (AppGroup) -> Unit,
     onNetworkVisibilityClick: (AppGroup) -> Unit,
     onDeleteGroup: (groupId: String) -> Unit,
@@ -651,7 +682,8 @@ private fun AppsTab(
                     iconStyle = iconStyle,
                     textColor = textColor,
                     dragHandleModifier = groupDragHandle,
-                    onToggleCollapsible = { onToggleCollapsible(group.id, it) },
+                    onChangeDisplayMode = { mode -> onChangeDisplayMode(group.id, mode) },
+                    onFolderIconClick = { onFolderIconClick(group) },
                     onRenameClick = { onRenameGroup(group) },
                     onNetworkVisibilityClick = { onNetworkVisibilityClick(group) },
                     onDeleteGroup = { onDeleteGroup(group.id) },
@@ -728,7 +760,8 @@ private fun GroupEditorCard(
     iconStyle: IconStyle,
     textColor: ToneColor,
     dragHandleModifier: Modifier,
-    onToggleCollapsible: (Boolean) -> Unit,
+    onChangeDisplayMode: (GroupDisplayMode) -> Unit,
+    onFolderIconClick: () -> Unit,
     onRenameClick: () -> Unit,
     onNetworkVisibilityClick: () -> Unit,
     onDeleteGroup: () -> Unit,
@@ -775,11 +808,6 @@ private fun GroupEditorCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                FilterChip(
-                    selected = group.isCollapsible,
-                    onClick = { onToggleCollapsible(!group.isCollapsible) },
-                    label = { Text("Icon row", maxLines = 1) }
-                )
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
@@ -829,6 +857,67 @@ private fun GroupEditorCard(
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+            val activeMode = group.effectiveDisplayMode
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                GroupDisplayMode.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = activeMode == mode,
+                        onClick = { onChangeDisplayMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = GroupDisplayMode.entries.size
+                        ),
+                        label = { Text(mode.displayLabel, maxLines = 1) }
+                    )
+                }
+            }
+
+            if (activeMode == GroupDisplayMode.FOLDER) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onFolderIconClick() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FolderIconImage(
+                        groupId = group.id,
+                        groupName = group.name,
+                        folderIconOverride = group.folderIconOverride,
+                        size = 34.dp,
+                        iconStyle = iconStyle,
+                        textColor = textColor
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Folder icon",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (group.folderIconOverride != null) {
+                                "Custom override"
+                            } else {
+                                "Auto default"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(onClick = onFolderIconClick) {
+                        Text("Change")
+                    }
+                }
+            }
 
             if (group.apps.isEmpty()) {
                 Text(
@@ -907,7 +996,7 @@ private fun formatNetworkSummary(conditions: Set<NetworkCondition>): String? {
 
 private fun notificationLimitLabel(maxNotifications: Int): String =
     when (val clamped = maxNotifications.coerceIn(0, NotificationFilter.MAX_VISIBLE_PER_APP)) {
-        0 -> "No notifications"
+        0 -> "Count badge only"
         1 -> "Max 1 notification"
         else -> "Max $clamped notifications"
     }

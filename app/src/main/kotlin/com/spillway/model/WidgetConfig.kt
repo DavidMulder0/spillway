@@ -228,13 +228,27 @@ enum class NetworkCondition(val displayLabel: String, val shortLabel: String) {
 }
 
 @Serializable
+enum class GroupDisplayMode(val displayLabel: String) {
+    APPS("Apps"),
+    ICON_ROW("Icon row"),
+    FOLDER("Folder")
+}
+
+@Serializable
 data class AppGroup(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val isCollapsible: Boolean = false,
+    /** Explicit mode; null falls back to [isCollapsible] for backward compatibility. */
+    val displayMode: GroupDisplayMode? = null,
+    /** User-chosen icon override for [GroupDisplayMode.FOLDER]; null uses auto default. */
+    val folderIconOverride: IconOverride? = null,
     val visibleOnNetworks: Set<NetworkCondition> = emptySet(),
     val apps: List<AppEntry> = emptyList()
 ) {
+    val effectiveDisplayMode: GroupDisplayMode
+        get() = displayMode ?: if (isCollapsible) GroupDisplayMode.ICON_ROW else GroupDisplayMode.APPS
+
     /** True when the group is restricted to a strict subset of network conditions. */
     val hasNetworkFilter: Boolean
         get() = visibleOnNetworks.isNotEmpty() && visibleOnNetworks.size < NetworkCondition.entries.size

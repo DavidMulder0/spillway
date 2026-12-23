@@ -1,6 +1,9 @@
 package com.spillway.widget
 
 import com.spillway.model.AppEntry
+import com.spillway.model.AppGroup
+import com.spillway.model.GroupDisplayMode
+import com.spillway.model.IconOverride
 import com.spillway.model.NetworkCondition
 import com.spillway.model.PackageProfileKey
 import com.spillway.model.WidgetConfig
@@ -8,6 +11,11 @@ import com.spillway.model.WidgetSize
 import com.spillway.notification.AppNotificationSummary
 import com.spillway.notification.FilteredNotification
 import kotlin.math.floor
+
+data class FolderNotificationItem(
+    val app: AppEntry,
+    val notification: FilteredNotification
+)
 
 sealed interface WidgetRow {
     val stableId: Long
@@ -22,7 +30,8 @@ sealed interface WidgetRow {
     data class StandardAppRow(
         override val stableId: Long,
         val groupId: String,
-        val app: AppEntry
+        val app: AppEntry,
+        val totalNotificationCount: Int = 0
     ) : WidgetRow
 
     data class NotificationAppRow(
@@ -37,13 +46,34 @@ sealed interface WidgetRow {
         override val stableId: Long,
         val groupId: String,
         val rowIndex: Int,
-        val apps: List<AppEntry>
+        val apps: List<AppEntry>,
+        val notificationCounts: Map<String, Int> = emptyMap()
+    ) : WidgetRow
+
+    data class FolderAppRow(
+        override val stableId: Long,
+        val appWidgetId: Int,
+        val groupId: String,
+        val groupName: String,
+        val folderIconOverride: IconOverride?,
+        val totalNotificationCount: Int = 0
+    ) : WidgetRow
+
+    data class FolderNotificationRow(
+        override val stableId: Long,
+        val appWidgetId: Int,
+        val groupId: String,
+        val groupName: String,
+        val folderIconOverride: IconOverride?,
+        val notifications: List<FolderNotificationItem>,
+        val totalNotificationCount: Int
     ) : WidgetRow
 }
 
 object WidgetRowBuilder {
 
     const val MAX_COLLAPSED_SLOTS_PER_ROW = 12
+    const val MAX_FOLDER_NOTIFICATIONS = 10
     private const val DEFAULT_WIDGET_MIN_WIDTH_DP = 260
 
     /**
@@ -94,13 +124,31 @@ object WidgetRowBuilder {
             if (group.apps.isEmpty()) continue
             if (!group.isVisibleOn(networkCondition)) continue
 
-            if (!group.isCollapsible) {
-                for ((index, app) in group.apps.withIndex()) {
-                    val summary = notifications[app.packageProfileKey]
-                    if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
+            when (group.effectiveDisplayMode) {
+                GroupDisplayMode.APPS -> {
+                    appendIndividualAppRows(rows, group, notifications, styleKey)
+                }
+
+                GroupDisplayMode.ICON_ROW -> {
+                    // Partial expansion: pull out notifying apps in group order,
+                    // keep remaining quiet apps packed into horizontal left-aligned icon row(s).
+                    val notifyingApps = ArrayList<Pair<Int, AppEntry>>()
+                    val quietApps = ArrayList<AppEntry>()
+
+                    for ((index, app) in group.apps.withIndex()) {
+                        val summary = notifications[app.packageProfileKey]
+                        if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
+                            notifyingApps += index to app
+                        } else {
+                            quietApps += app
+                        }
+                    }
+
+                    for ((index, app) in notifyingApps) {
+                        val summary = notifications.getValue(app.packageProfileKey)
                         val notifSig = formatNotificationsSignature(summary, app)
                         val id = stableHash64(
-                            "group:${group.id}:notif:$index:${app.rowSig}:$styleKey:$notifSig"
+                            "group:${group.id}:expanded:$index:${app.rowSig}:$styleKey:$notifSig"
                         )
                         rows += WidgetRow.NotificationAppRow(
                             stableId = id,
@@ -109,74 +157,100 @@ object WidgetRowBuilder {
                             notifications = app.visibleNotifications(summary),
                             totalNotificationCount = summary.totalCount
                         )
-                    } else {
+                    }
+
+                    if (quietApps.size == 1) {
+                        // A single remaining quiet app occupies a full vertical row anyway;
+                        // show its StandardAppRow ([Icon] [Label]) instead of a label-less lone icon!
+                        val loneApp = quietApps[0]
+                        val loneIndex = group.apps.indexOfFirst { it.uniqueKey == loneApp.uniqueKey }
+                            .coerceAtLeast(0)
+                        val loneCount = notifications[loneApp.packageProfileKey]?.totalCount ?: 0
                         val id = stableHash64(
-                            "group:${group.id}:app:$index:${app.rowSig}:$styleKey"
+                            "group:${group.id}:lone_quiet:$loneIndex:${loneApp.rowSig}:$styleKey:$loneCount"
                         )
                         rows += WidgetRow.StandardAppRow(
                             stableId = id,
                             groupId = group.id,
-                            app = app
+                            app = loneApp,
+                            totalNotificationCount = loneCount
                         )
+                    } else if (quietApps.size >= 2) {
+                        quietApps.chunked(iconsPerRow).forEachIndexed { chunkIndex, chunk ->
+                            val counts = chunk.mapNotNull { app ->
+                                notifications[app.packageProfileKey]?.totalCount
+                                    ?.takeIf { it > 0 }
+                                    ?.let { app.uniqueKey to it }
+                            }.toMap()
+                            // Include the exact apps, badge counts, and size so RemoteCollectionItemsAdapter
+                            // immediately rebinds whenever an app collapses or its badge count changes!
+                            val appsSig = chunk.joinToString(",") { app ->
+                                val count = counts[app.uniqueKey] ?: 0
+                                if (count > 0) "${app.iconSig}#$count" else app.iconSig
+                            }
+                            val id = stableHash64(
+                                "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.alignment.name}:${config.textColor.name}:${config.iconStyle.cacheKey}:$appsSig"
+                            )
+                            rows += WidgetRow.CollapsedIconsRow(
+                                stableId = id,
+                                groupId = group.id,
+                                rowIndex = chunkIndex,
+                                apps = chunk,
+                                notificationCounts = counts
+                            )
+                        }
                     }
                 }
-            } else {
-                // Partial expansion: pull out notifying apps in group order,
-                // keep remaining quiet apps packed into horizontal left-aligned icon row(s).
-                val notifyingApps = ArrayList<Pair<Int, AppEntry>>()
-                val quietApps = ArrayList<AppEntry>()
 
-                for ((index, app) in group.apps.withIndex()) {
-                    val summary = notifications[app.packageProfileKey]
-                    if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
-                        notifyingApps += index to app
-                    } else {
-                        quietApps += app
+                GroupDisplayMode.FOLDER -> {
+                    val folderPool = ArrayList<Triple<Int, AppEntry, FilteredNotification>>()
+                    var totalFolderCount = 0
+
+                    for ((appIndex, app) in group.apps.withIndex()) {
+                        val summary = notifications[app.packageProfileKey] ?: continue
+                        if (summary.totalCount > 0) {
+                            totalFolderCount += summary.totalCount
+                            for (notif in app.visibleNotifications(summary)) {
+                                folderPool += Triple(appIndex, app, notif)
+                            }
+                        }
                     }
-                }
 
-                for ((index, app) in notifyingApps) {
-                    val summary = notifications.getValue(app.packageProfileKey)
-                    val notifSig = formatNotificationsSignature(summary, app)
-                    val id = stableHash64(
-                        "group:${group.id}:expanded:$index:${app.rowSig}:$styleKey:$notifSig"
-                    )
-                    rows += WidgetRow.NotificationAppRow(
-                        stableId = id,
-                        groupId = group.id,
-                        app = app,
-                        notifications = app.visibleNotifications(summary),
-                        totalNotificationCount = summary.totalCount
-                    )
-                }
+                    val topFolderNotifications = folderPool
+                        .sortedWith(
+                            compareByDescending<Triple<Int, AppEntry, FilteredNotification>> {
+                                it.third.postTime
+                            }.thenBy { it.first }
+                        )
+                        .take(MAX_FOLDER_NOTIFICATIONS)
+                        .map { (_, app, notif) -> FolderNotificationItem(app = app, notification = notif) }
 
-                if (quietApps.size == 1) {
-                    // A single remaining quiet app occupies a full vertical row anyway;
-                    // show its StandardAppRow ([Icon] [Label]) instead of a label-less lone icon!
-                    val loneApp = quietApps[0]
-                    val loneIndex = group.apps.indexOfFirst { it.uniqueKey == loneApp.uniqueKey }
-                        .coerceAtLeast(0)
-                    val id = stableHash64(
-                        "group:${group.id}:lone_quiet:$loneIndex:${loneApp.rowSig}:$styleKey"
-                    )
-                    rows += WidgetRow.StandardAppRow(
-                        stableId = id,
-                        groupId = group.id,
-                        app = loneApp
-                    )
-                } else if (quietApps.size >= 2) {
-                    quietApps.chunked(iconsPerRow).forEachIndexed { chunkIndex, chunk ->
-                        // Include the exact apps in this chunk + size so RemoteCollectionItemsAdapter
-                        // immediately rebinds whenever an app collapses back into the horizontal row!
-                        val appsSig = chunk.joinToString(",") { it.iconSig }
+                    val folderIconSig = group.folderIconOverride?.cacheKey.orEmpty()
+                    if (topFolderNotifications.isEmpty()) {
                         val id = stableHash64(
-                            "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.alignment.name}:${config.textColor.name}:${config.iconStyle.cacheKey}:$appsSig"
+                            "group:${group.id}:folder_app:${group.name}:$folderIconSig:$styleKey:$totalFolderCount"
                         )
-                        rows += WidgetRow.CollapsedIconsRow(
+                        rows += WidgetRow.FolderAppRow(
                             stableId = id,
+                            appWidgetId = config.appWidgetId,
                             groupId = group.id,
-                            rowIndex = chunkIndex,
-                            apps = chunk
+                            groupName = group.name,
+                            folderIconOverride = group.folderIconOverride,
+                            totalNotificationCount = totalFolderCount
+                        )
+                    } else {
+                        val notifSig = formatFolderNotificationsSignature(topFolderNotifications, totalFolderCount)
+                        val id = stableHash64(
+                            "group:${group.id}:folder_notif:${group.name}:$folderIconSig:$styleKey:$notifSig"
+                        )
+                        rows += WidgetRow.FolderNotificationRow(
+                            stableId = id,
+                            appWidgetId = config.appWidgetId,
+                            groupId = group.id,
+                            groupName = group.name,
+                            folderIconOverride = group.folderIconOverride,
+                            notifications = topFolderNotifications,
+                            totalNotificationCount = totalFolderCount
                         )
                     }
                 }
@@ -184,6 +258,73 @@ object WidgetRowBuilder {
         }
 
         return rows
+    }
+
+    /**
+     * Builds individual-app rows for a folder's popup card so it reuses the exact
+     * same layout and live notification presentation as the widget itself.
+     */
+    fun buildFolderPopupRows(
+        config: WidgetConfig,
+        group: AppGroup,
+        notifications: Map<PackageProfileKey, AppNotificationSummary>
+    ): List<WidgetRow> {
+        val rows = ArrayList<WidgetRow>(group.apps.size)
+        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
+        appendIndividualAppRows(rows, group, notifications, styleKey)
+        return rows
+    }
+
+    private fun appendIndividualAppRows(
+        rows: MutableList<WidgetRow>,
+        group: AppGroup,
+        notifications: Map<PackageProfileKey, AppNotificationSummary>,
+        styleKey: String
+    ) {
+        for ((index, app) in group.apps.withIndex()) {
+            val summary = notifications[app.packageProfileKey]
+            if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
+                val notifSig = formatNotificationsSignature(summary, app)
+                val id = stableHash64(
+                    "group:${group.id}:notif:$index:${app.rowSig}:$styleKey:$notifSig"
+                )
+                rows += WidgetRow.NotificationAppRow(
+                    stableId = id,
+                    groupId = group.id,
+                    app = app,
+                    notifications = app.visibleNotifications(summary),
+                    totalNotificationCount = summary.totalCount
+                )
+            } else {
+                val totalCount = summary?.totalCount ?: 0
+                val id = stableHash64(
+                    "group:${group.id}:app:$index:${app.rowSig}:$styleKey:$totalCount"
+                )
+                rows += WidgetRow.StandardAppRow(
+                    stableId = id,
+                    groupId = group.id,
+                    app = app,
+                    totalNotificationCount = totalCount
+                )
+            }
+        }
+    }
+
+    private fun formatFolderNotificationsSignature(
+        items: List<FolderNotificationItem>,
+        totalCount: Int
+    ): String = buildString {
+        append(totalCount)
+        for (item in items) {
+            append('|')
+            append(item.app.uniqueKey)
+            append('@')
+            append(item.notification.sbnKey)
+            append(':')
+            append(item.notification.title)
+            append(':')
+            append(item.notification.body)
+        }
     }
 
     private fun formatNotificationsSignature(summary: AppNotificationSummary, app: AppEntry): String =
@@ -211,6 +352,6 @@ object WidgetRowBuilder {
     }
 }
 
-/** Notifications to display for this app, honoring its per-app limit (0 hides them). */
+/** Notifications to display for this app, honoring its per-app limit (0 hides text lines, keeping the count badge). */
 internal fun AppEntry.visibleNotifications(summary: AppNotificationSummary): List<FilteredNotification> =
     summary.topNotifications.take(maxNotifications.coerceAtLeast(0))

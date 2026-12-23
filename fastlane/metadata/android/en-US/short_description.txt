@@ -1,1 +1,1 @@
-Minimalist app and notification list as a transparent home screen widget.
+A minimalist, Niagara-style app & notification list as a home screen widget.

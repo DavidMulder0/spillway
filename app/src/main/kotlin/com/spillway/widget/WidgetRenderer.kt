@@ -67,7 +67,7 @@ object WidgetRenderer {
         R.id.slot_icon_11
     )
 
-    private val NOTIF_LINE_IDS = intArrayOf(
+    internal val NOTIF_LINE_IDS = intArrayOf(
         R.id.notif_line_1,
         R.id.notif_line_2,
         R.id.notif_line_3,
@@ -151,7 +151,8 @@ object WidgetRenderer {
             val style = config.iconStyle
             if (style is IconStyle.IconPack && style.packageName == packageName) return true
             if (config.groups.any { group ->
-                    group.apps.any { app -> app.iconOverride?.packPackage == packageName }
+                    group.folderIconOverride?.packPackage == packageName ||
+                        group.apps.any { app -> app.iconOverride?.packPackage == packageName }
                 }
             ) {
                 return true
@@ -173,9 +174,10 @@ object WidgetRenderer {
             val config = store.load(id)
             val usesPack = (config.iconStyle as? IconStyle.IconPack)?.packageName == packageName
             val containsOrOverrides = config.groups.any { group ->
-                group.apps.any { app ->
-                    app.packageName == packageName || app.iconOverride?.packPackage == packageName
-                }
+                group.folderIconOverride?.packPackage == packageName ||
+                    group.apps.any { app ->
+                        app.packageName == packageName || app.iconOverride?.packPackage == packageName
+                    }
             }
             if (usesPack || containsOrOverrides) {
                 updateWidget(appContext, id)
@@ -274,7 +276,7 @@ object WidgetRenderer {
         manager.updateAppWidget(appWidgetId, rootViews)
     }
 
-    private fun buildItemRemoteViews(
+    internal fun buildItemRemoteViews(
         context: Context,
         config: WidgetConfig,
         row: WidgetRow
@@ -324,6 +326,8 @@ object WidgetRenderer {
                     context = context,
                     entry = row.app,
                     size = size,
+                    totalNotificationCount = row.totalNotificationCount,
+                    visibleNotificationCount = 0,
                     iconStyle = config.iconStyle,
                     textColor = config.textColor
                 )
@@ -416,6 +420,102 @@ object WidgetRenderer {
                 }
             }
 
+            is WidgetRow.FolderAppRow -> {
+                val layoutId = selectAppLayout(config.textColor, config.dropShadow, alignment)
+                val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
+                    context = context,
+                    groupId = row.groupId,
+                    folderIconOverride = row.folderIconOverride,
+                    size = size,
+                    totalNotificationCount = row.totalNotificationCount,
+                    visibleNotificationCount = 0,
+                    iconStyle = config.iconStyle,
+                    textColor = config.textColor
+                )
+                val showLabel = config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+                val label = if (showLabel) row.groupName else ""
+                RemoteViews(context.packageName, layoutId).apply {
+                    setViewPadding(R.id.app_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
+                    setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutHeight(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutMargin(
+                        R.id.app_label,
+                        textGapMarginEdge,
+                        size.textGapDp,
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+                    setTextViewTextSize(R.id.app_label, TypedValue.COMPLEX_UNIT_SP, size.labelSp)
+
+                    setImageViewBitmap(R.id.app_icon, iconBitmap)
+                    setTextViewText(R.id.app_label, label)
+                    setViewVisibility(R.id.app_label, if (showLabel) View.VISIBLE else View.INVISIBLE)
+                    setOnClickFillInIntent(
+                        R.id.app_row_root,
+                        WidgetActionActivity.fillInOpenFolder(row.appWidgetId, row.groupId)
+                    )
+                }
+            }
+
+            is WidgetRow.FolderNotificationRow -> {
+                val layoutId = selectNotifLayout(config.textColor, config.dropShadow, alignment)
+                val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
+                    context = context,
+                    groupId = row.groupId,
+                    folderIconOverride = row.folderIconOverride,
+                    size = size,
+                    totalNotificationCount = row.totalNotificationCount,
+                    visibleNotificationCount = row.notifications.size,
+                    iconStyle = config.iconStyle,
+                    textColor = config.textColor
+                )
+                RemoteViews(context.packageName, layoutId).apply {
+                    setViewPadding(R.id.notif_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
+                    setViewLayoutWidth(
+                        R.id.icon_touch_target,
+                        size.iconSlotDp,
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+                    setViewLayoutHeight(
+                        R.id.icon_touch_target,
+                        size.iconSlotDp,
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    setViewLayoutMargin(
+                        R.id.notif_text_column,
+                        textGapMarginEdge,
+                        size.textGapDp,
+                        TypedValue.COMPLEX_UNIT_DIP
+                    )
+
+                    setImageViewBitmap(R.id.app_icon, iconBitmap)
+                    setOnClickFillInIntent(
+                        R.id.icon_touch_target,
+                        WidgetActionActivity.fillInOpenFolder(row.appWidgetId, row.groupId)
+                    )
+
+                    for (i in NOTIF_LINE_IDS.indices) {
+                        val viewId = NOTIF_LINE_IDS[i]
+                        val item = row.notifications.getOrNull(i)
+                        if (item != null) {
+                            setViewVisibility(viewId, View.VISIBLE)
+                            setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, size.notifSp)
+                            setViewPadding(viewId, 0, notifLineVPadPx, 0, notifLineVPadPx)
+                            setTextViewText(viewId, formatNotificationSpannable(item.notification))
+                            setOnClickFillInIntent(
+                                viewId,
+                                WidgetActionActivity.fillInOpenNotification(item.app, item.notification.sbnKey)
+                            )
+                        } else {
+                            setViewVisibility(viewId, View.GONE)
+                        }
+                    }
+                }
+            }
+
             is WidgetRow.CollapsedIconsRow -> {
                 val collapsedLayoutId = selectCollapsedLayout(alignment)
                 RemoteViews(context.packageName, collapsedLayoutId).apply {
@@ -460,6 +560,8 @@ object WidgetRenderer {
                                     context = context,
                                     entry = app,
                                     size = size,
+                                    totalNotificationCount = row.notificationCounts[app.uniqueKey] ?: 0,
+                                    visibleNotificationCount = 0,
                                     iconStyle = config.iconStyle,
                                     textColor = config.textColor
                                 )

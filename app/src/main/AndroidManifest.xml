@@ -77,6 +77,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- Floating Folder Popup Activity anchored to tapped folder bounds -->
+        <activity
+            android:name=".widget.FolderPopupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Spillway.FolderPopup" />
+
         <!-- Home Screen AppWidgetProvider -->
         <receiver
             android:name=".widget.SpillwayWidgetReceiver"

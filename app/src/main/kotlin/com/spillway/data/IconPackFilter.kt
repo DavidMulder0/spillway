@@ -15,7 +15,8 @@ data class IconPackFilter(
     val iconMask: String? = null,
     val iconUpon: String? = null,
     val iconScale: Float = 1f,
-    val allDrawableNames: Set<String> = emptySet()
+    val allDrawableNames: Set<String> = emptySet(),
+    val folderCategoryDrawables: List<String> = emptyList()
 ) {
     /**
      * Resolves the best drawable resource name for a given app component.
@@ -41,6 +42,13 @@ data class IconPackFilter(
         return null
     }
 
+    /**
+     * Resolves the best default folder drawable name from this icon pack using
+     * common icon pack naming conventions and `drawable.xml` folder categories.
+     */
+    fun resolveDefaultFolderDrawable(): String? =
+        resolveDefaultFolderDrawable(folderCategoryDrawables, allDrawableNames)
+
     val hasMaskingAssets: Boolean
         get() = iconBacks.isNotEmpty() || iconMask != null || iconUpon != null
 
@@ -52,6 +60,102 @@ data class IconPackFilter(
         )
         private val ATTR_REGEX = Regex("""([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
         private val COMPONENT_INFO_REGEX = Regex("""^ComponentInfo\{([^/}]+)/([^}]+)\}$""")
+
+        val PREFERRED_FOLDER_NAMES = listOf(
+            "folder",
+            "ic_folder",
+            "folder_default",
+            "folder_generic",
+            "folder_home",
+            "folder_blank",
+            "folder_empty",
+            "directory",
+            "ic_folder_default"
+        )
+
+        private val EXCLUDED_APP_FOLDER_TERMS = listOf(
+            "sync", "player", "music", "audio", "widget", "lock", "vault", "hide", "secret", "shortcut"
+        )
+
+        /**
+         * Pure-JVM helper to pick the cleanest generic folder icon from an icon pack.
+         * Order: exact preferred name -> drawable.xml folder category -> prefix match (`folder_`, `ic_folder_`).
+         */
+        fun resolveDefaultFolderDrawable(
+            folderCategoryDrawables: List<String>,
+            allDrawables: Set<String>
+        ): String? {
+            if (folderCategoryDrawables.isEmpty() && allDrawables.isEmpty()) return null
+
+            val combinedLower = HashMap<String, String>(allDrawables.size + folderCategoryDrawables.size)
+            for (name in allDrawables) combinedLower.putIfAbsent(name.lowercase(), name)
+            for (name in folderCategoryDrawables) combinedLower.putIfAbsent(name.lowercase(), name)
+
+            for (preferred in PREFERRED_FOLDER_NAMES) {
+                combinedLower[preferred]?.let { return it }
+            }
+
+            if (folderCategoryDrawables.isNotEmpty()) {
+                val bestFromCategory = folderCategoryDrawables
+                    .filter { name ->
+                        val lower = name.lowercase()
+                        EXCLUDED_APP_FOLDER_TERMS.none { term -> lower.contains(term) }
+                    }
+                    .minByOrNull { it.length }
+                    ?: folderCategoryDrawables.first()
+                return bestFromCategory
+            }
+
+            val prefixMatch = allDrawables
+                .filter { name ->
+                    val lower = name.lowercase()
+                    (lower.startsWith("folder_") || lower.startsWith("ic_folder_")) &&
+                        EXCLUDED_APP_FOLDER_TERMS.none { term -> lower.contains(term) }
+                }
+                .minWithOrNull(compareBy<String> { it.length }.thenBy { it })
+
+            return prefixMatch
+        }
+
+        /**
+         * Parses `drawable.xml` content to discover all drawables (including generic folder icons
+         * not mapped in `appfilter.xml`) and those listed under a "Folder(s)" category.
+         */
+        fun parseDrawableXml(xmlContent: String): Pair<Set<String>, List<String>> {
+            if (xmlContent.isBlank()) return emptySet<String>() to emptyList()
+            val stripped = COMMENT_REGEX.replace(xmlContent, "")
+            val drawables = sortedSetOf<String>()
+            val folderDrawables = LinkedHashSet<String>()
+            val tagRegex = Regex("""<(category|item)\b([^>]*)""", RegexOption.IGNORE_CASE)
+            var inFolderCategory = false
+
+            for (tagMatch in tagRegex.findAll(stripped)) {
+                val tagName = tagMatch.groupValues[1].lowercase()
+                val rawAttrs = tagMatch.groupValues[2]
+                val attrs = mutableMapOf<String, String>()
+                for (attrMatch in ATTR_REGEX.findAll(rawAttrs)) {
+                    val key = attrMatch.groupValues[1].lowercase()
+                    val value = attrMatch.groupValues[2].ifEmpty { attrMatch.groupValues[3] }.trim()
+                    if (value.isNotEmpty()) attrs[key] = value
+                }
+
+                when (tagName) {
+                    "category" -> {
+                        val title = attrs["title"].orEmpty()
+                        inFolderCategory = title.contains("folder", ignoreCase = true)
+                    }
+
+                    "item" -> {
+                        val drawable = attrs["drawable"] ?: continue
+                        drawables.add(drawable)
+                        if (inFolderCategory) {
+                            folderDrawables.add(drawable)
+                        }
+                    }
+                }
+            }
+            return drawables to folderDrawables.toList()
+        }
 
         fun normalizeComponentKey(packageName: String, activityName: String): String {
             val pkg = packageName.trim()

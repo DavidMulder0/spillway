@@ -1,0 +1,55 @@
+default_platform(:android)
+
+platform :android do
+  desc "Build a signed release App Bundle (.aab)"
+  lane :bundle do
+    gradle(task: "bundleRelease")
+  end
+
+  desc "Upload Play Store listing text and images (no binary)"
+  lane :metadata do |options|
+    upload_to_play_store(
+      track: options[:track] || "production",
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true,
+      skip_upload_metadata: false,
+      skip_upload_images: options[:skip_images] == true,
+      skip_upload_screenshots: options[:skip_screenshots] == true,
+      validate_only: options[:validate_only] == true,
+      changes_not_sent_for_review: false
+    )
+  end
+
+  desc "Build release .aab and upload to the internal testing track"
+  lane :internal do |options|
+    bundle
+    upload_to_play_store(
+      track: "internal",
+      aab: "app/build/outputs/bundle/release/app-release.aab",
+      release_status: options[:release_status] || "completed",
+      skip_upload_apk: true,
+      skip_upload_metadata: options[:metadata] != true,
+      skip_upload_images: options[:metadata] != true,
+      skip_upload_screenshots: options[:metadata] != true,
+      validate_only: options[:validate_only] == true,
+      changes_not_sent_for_review: false
+    )
+  end
+
+  desc "Build release .aab, upload to production, and send for review"
+  lane :release do |options|
+    bundle
+    upload_to_play_store(
+      track: options[:track] || "production",
+      aab: "app/build/outputs/bundle/release/app-release.aab",
+      release_status: options[:release_status] || "completed",
+      skip_upload_apk: true,
+      skip_upload_metadata: options[:metadata] != true,
+      skip_upload_images: options[:metadata] != true,
+      skip_upload_screenshots: options[:metadata] != true,
+      validate_only: options[:validate_only] == true,
+      changes_not_sent_for_review: false
+    )
+  end
+end

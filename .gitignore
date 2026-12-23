@@ -20,3 +20,9 @@ local.properties
 *.pepk
 *.pem
 keystore.properties
+
+# Fastlane generated files and Play API credentials (never commit!)
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/test_output
+fastlane/*.json

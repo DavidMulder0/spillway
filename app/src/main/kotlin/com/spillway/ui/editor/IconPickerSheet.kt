@@ -54,21 +54,52 @@ fun IconPickerSheet(
     onPick: (IconOverride?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    IconPickerSheet(
+        title = app.cachedLabel,
+        currentOverride = app.iconOverride,
+        installedIconPacks = installedIconPacks,
+        globalIconStyle = globalIconStyle,
+        defaultButtonLabel = "Default",
+        isFolderPicker = false,
+        onPick = onPick,
+        onDismiss = onDismiss
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IconPickerSheet(
+    title: String,
+    currentOverride: IconOverride?,
+    installedIconPacks: List<IconPackInfo>,
+    globalIconStyle: IconStyle,
+    defaultButtonLabel: String = "Default",
+    isFolderPicker: Boolean = false,
+    onPick: (IconOverride?) -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedPack by remember {
         mutableStateOf(
-            app.iconOverride?.packPackage
+            currentOverride?.packPackage
                 ?: (globalIconStyle as? IconStyle.IconPack)?.packageName
                 ?: installedIconPacks.firstOrNull()?.packageName
         )
     }
     var query by remember { mutableStateOf("") }
 
-    val drawableNames by produceState(emptyList<String>(), selectedPack) {
+    val drawableNames by produceState(emptyList<String>(), selectedPack, isFolderPicker) {
         val pack = selectedPack
         value = if (pack == null) emptyList() else withContext(Dispatchers.IO) {
-            IconPackRepository.listPackDrawables(context, pack)
+            val all = IconPackRepository.listPackDrawables(context, pack)
+            if (!isFolderPicker) {
+                all
+            } else {
+                val suggested = IconPackRepository.listPackFolderSuggestions(context, pack)
+                val suggestedSet = suggested.toHashSet()
+                suggested + all.filterNot { it in suggestedSet }
+            }
         }
     }
     val filtered = remember(drawableNames, query) {
@@ -83,18 +114,23 @@ fun IconPickerSheet(
                 .fillMaxHeight(0.90f)
                 .padding(horizontal = 16.dp)
         ) {
-            Text(app.cachedLabel, style = MaterialTheme.typography.titleLarge)
+            Text(title, style = MaterialTheme.typography.titleLarge)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Choose an icon from an icon pack",
+                    if (isFolderPicker) {
+                        "Folder icons appear first. Choose any icon from an icon pack."
+                    } else {
+                        "Choose an icon from an icon pack"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
-                OutlinedButton(onClick = { onPick(null) }) { Text("Default") }
+                OutlinedButton(onClick = { onPick(null) }) { Text(defaultButtonLabel) }
             }
 
             if (installedIconPacks.isEmpty()) {

@@ -74,4 +74,54 @@ class IconPackFilterTest {
         )
         assertEquals("ok_icon", broken.resolveDrawableName("com.ok", "com.ok.Main"))
     }
+
+    @Test
+    fun `parseDrawableXml extracts folder category drawables and all drawables`() {
+        val xml = """
+            <resources>
+                <category title="Apps" />
+                <item drawable="mail_icon" />
+                <category title="Folders" />
+                <item drawable="folder_blue" />
+                <item drawable="folder" />
+                <category title="System" />
+                <item drawable="settings_icon" />
+            </resources>
+        """.trimIndent()
+
+        val (all, folders) = IconPackFilter.parseDrawableXml(xml)
+        assertEquals(setOf("folder", "folder_blue", "mail_icon", "settings_icon"), all)
+        assertEquals(listOf("folder_blue", "folder"), folders)
+    }
+
+    @Test
+    fun `resolveDefaultFolderDrawable prefers exact names then category then prefix`() {
+        assertEquals(
+            "ic_folder",
+            IconPackFilter.resolveDefaultFolderDrawable(
+                folderCategoryDrawables = listOf("folder_custom_long"),
+                allDrawables = setOf("mail", "ic_folder", "folder_sync")
+            )
+        )
+        assertEquals(
+            "custom_dir",
+            IconPackFilter.resolveDefaultFolderDrawable(
+                folderCategoryDrawables = listOf("folder_music_player", "custom_dir"),
+                allDrawables = setOf("mail")
+            )
+        )
+        assertEquals(
+            "folder_work",
+            IconPackFilter.resolveDefaultFolderDrawable(
+                folderCategoryDrawables = emptyList(),
+                allDrawables = setOf("folder_sync", "folder_work", "folder_entertainment")
+            )
+        )
+        assertNull(
+            IconPackFilter.resolveDefaultFolderDrawable(
+                folderCategoryDrawables = emptyList(),
+                allDrawables = setOf("mail", "camera", "browser")
+            )
+        )
+    }
 }
