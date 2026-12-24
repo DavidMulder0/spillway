@@ -249,7 +249,7 @@ object IconBadgeRenderer {
             }
         }
         return when (iconStyle) {
-            is IconStyle.System -> renderSystemIcon(context, entry, sizePx, densityDpi)
+            is IconStyle.System, is IconStyle.None -> renderSystemIcon(context, entry, sizePx, densityDpi)
             is IconStyle.IconPack -> renderIconPackIcon(
                 context = context,
                 entry = entry,

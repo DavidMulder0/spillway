@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +68,7 @@ import com.spillway.model.WidgetSize
 import com.spillway.ui.components.AppIconImage
 import kotlin.math.round
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StyleTab(
     textColor: ToneColor,
@@ -229,17 +232,22 @@ internal fun StyleTab(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val noIcons = iconStyle is IconStyle.None
                         Text(
                             text = "App names",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = when (appLabelVisibility) {
-                                AppLabelVisibility.NO_NOTIFICATIONS ->
-                                    "Show names beside icons when an app has no notifications"
-                                AppLabelVisibility.NEVER ->
-                                    "Hide app names completely (icons only)"
+                            text = if (noIcons) {
+                                "Always shown above notifications when Icons is set to None"
+                            } else {
+                                when (appLabelVisibility) {
+                                    AppLabelVisibility.NO_NOTIFICATIONS ->
+                                        "Show names beside icons when an app has no notifications"
+                                    AppLabelVisibility.NEVER ->
+                                        "Hide app names completely (icons only)"
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -250,7 +258,8 @@ internal fun StyleTab(
                         ) {
                             AppLabelVisibility.entries.forEach { option ->
                                 FilterChip(
-                                    selected = appLabelVisibility == option,
+                                    selected = !noIcons && appLabelVisibility == option,
+                                    enabled = !noIcons,
                                     onClick = { onAppLabelVisibilityChange(option) },
                                     label = {
                                         Text(
@@ -371,9 +380,10 @@ internal fun StyleTab(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = iconStyle is IconStyle.System,
@@ -402,6 +412,11 @@ internal fun StyleTab(
                                 }
                                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        )
+                        FilterChip(
+                            selected = iconStyle is IconStyle.None,
+                            onClick = { onIconStyleChange(IconStyle.None) },
+                            label = { Text("None") }
                         )
                     }
 
@@ -546,7 +561,8 @@ private fun WidgetLegibilityPreview(
     iconStyle: IconStyle
 ) {
     val isRightAligned = alignment == WidgetAlignment.RIGHT
-    val showAppLabel = appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+    val hideIcons = iconStyle is IconStyle.None
+    val showAppLabel = hideIcons || appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
     val previewTextAlign = if (isRightAligned) TextAlign.End else TextAlign.Start
     val fgColor = if (textColor == ToneColor.WHITE) Color.White else Color(0xFF111111)
     val previewShadow = if (dropShadow) {
@@ -636,7 +652,7 @@ private fun WidgetLegibilityPreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start
             ) {
-                if (!isRightAligned) {
+                if (!hideIcons && !isRightAligned) {
                     Box(
                         modifier = Modifier.size(size.iconSlotDp.dp),
                         contentAlignment = Alignment.Center
@@ -676,7 +692,7 @@ private fun WidgetLegibilityPreview(
                         )
                     )
                 }
-                if (isRightAligned) {
+                if (!hideIcons && isRightAligned) {
                     if (showAppLabel) {
                         Spacer(modifier = Modifier.width(size.textGapDp.dp))
                     }
@@ -708,7 +724,7 @@ private fun WidgetLegibilityPreview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isRightAligned) Arrangement.End else Arrangement.Start
             ) {
-                if (!isRightAligned) {
+                if (!hideIcons && !isRightAligned) {
                     Box(
                         modifier = Modifier.size(size.iconSlotDp.dp),
                         contentAlignment = Alignment.Center
@@ -738,6 +754,28 @@ private fun WidgetLegibilityPreview(
                         (size.notifLineVerticalPaddingDp * 2f).dp
                     )
                 ) {
+                    if (hideIcons) {
+                        Text(
+                            text = "WhatsApp (4)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                color = fgColor,
+                                fontSize = size.labelSp.sp,
+                                fontWeight = FontWeight.Medium,
+                                shadow = previewShadow,
+                                textAlign = previewTextAlign
+                            )
+                        )
+                    }
+                    val previewNotifIndent = if (hideIcons) {
+                        Modifier.padding(
+                            start = if (isRightAligned) 0.dp else size.textGapDp.dp,
+                            end = if (isRightAligned) size.textGapDp.dp else 0.dp
+                        )
+                    } else {
+                        Modifier
+                    }
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
@@ -747,6 +785,7 @@ private fun WidgetLegibilityPreview(
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = previewNotifIndent,
                         style = TextStyle(
                             color = fgColor,
                             fontSize = size.notifSp.sp,
@@ -763,6 +802,7 @@ private fun WidgetLegibilityPreview(
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = previewNotifIndent,
                         style = TextStyle(
                             color = fgColor,
                             fontSize = size.notifSp.sp,
@@ -771,7 +811,7 @@ private fun WidgetLegibilityPreview(
                         )
                     )
                 }
-                if (isRightAligned) {
+                if (!hideIcons && isRightAligned) {
                     Spacer(modifier = Modifier.width(size.textGapDp.dp))
                     Box(
                         modifier = Modifier.size(size.iconSlotDp.dp),

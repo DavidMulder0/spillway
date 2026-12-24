@@ -34,6 +34,14 @@
         android:orientation="vertical">
 
         <TextView
+            android:id="@+id/notif_app_label"
+            style="@style/WidgetLabel.WhiteBlack"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="2dp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/notif_line_1"
             style="@style/WidgetNotif.WhiteBlack"
             android:layout_width="match_parent"

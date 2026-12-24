@@ -283,11 +283,13 @@ object WidgetRenderer {
     ): RemoteViews {
         val size = config.size
         val alignment = config.alignment
+        val hideIcons = config.iconStyle is IconStyle.None
         val textGapMarginEdge = if (alignment == WidgetAlignment.RIGHT) {
             RemoteViews.MARGIN_END
         } else {
             RemoteViews.MARGIN_START
         }
+        val textGapDp = if (hideIcons) 0f else size.textGapDp
         val density = context.resources.displayMetrics.density
         val hPadPx = (size.rowHorizontalPaddingDp * density).roundToInt()
         val vPadPx = (size.rowVerticalPaddingDp * density).roundToInt()
@@ -322,36 +324,46 @@ object WidgetRenderer {
 
             is WidgetRow.StandardAppRow -> {
                 val layoutId = selectAppLayout(config.textColor, config.dropShadow, alignment)
-                val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
-                    context = context,
-                    entry = row.app,
-                    size = size,
-                    totalNotificationCount = row.totalNotificationCount,
-                    visibleNotificationCount = 0,
-                    iconStyle = config.iconStyle,
-                    textColor = config.textColor
-                )
-                val showLabel = config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
-                val label = if (showLabel) {
+                val showLabel = hideIcons || config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+                val rawLabel = if (showLabel) {
                     row.app.customLabel ?: InstalledAppsRepository.resolveCurrentLabel(context, row.app)
                 } else {
                     ""
                 }
+                val label = if (hideIcons) {
+                    formatNoIconAppLabel(rawLabel, row.totalNotificationCount, 0)
+                } else {
+                    rawLabel
+                }
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.app_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
-                    setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    if (hideIcons) {
+                        setViewVisibility(R.id.icon_box, View.GONE)
+                    } else {
+                        val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
+                            context = context,
+                            entry = row.app,
+                            size = size,
+                            totalNotificationCount = row.totalNotificationCount,
+                            visibleNotificationCount = 0,
+                            iconStyle = config.iconStyle,
+                            textColor = config.textColor
+                        )
+                        setViewVisibility(R.id.icon_box, View.VISIBLE)
+                        setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setImageViewBitmap(R.id.app_icon, iconBitmap)
+                    }
                     setViewLayoutMargin(
                         R.id.app_label,
                         textGapMarginEdge,
-                        size.textGapDp,
+                        textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
                     setTextViewTextSize(R.id.app_label, TypedValue.COMPLEX_UNIT_SP, size.labelSp)
 
-                    setImageViewBitmap(R.id.app_icon, iconBitmap)
                     setTextViewText(R.id.app_label, label)
                     // Keep INVISIBLE (not GONE) so right-aligned rows retain layout_weight="1"
                     // and icons stay pinned to the configured edge with a full-width tap target.
@@ -365,42 +377,63 @@ object WidgetRenderer {
 
             is WidgetRow.NotificationAppRow -> {
                 val layoutId = selectNotifLayout(config.textColor, config.dropShadow, alignment)
-                val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
-                    context = context,
-                    entry = row.app,
-                    size = size,
-                    totalNotificationCount = row.totalNotificationCount,
-                    visibleNotificationCount = row.notifications.size,
-                    iconStyle = config.iconStyle,
-                    textColor = config.textColor
-                )
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.notif_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
-                    setViewLayoutWidth(
-                        R.id.icon_touch_target,
-                        size.iconSlotDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                    setViewLayoutHeight(
-                        R.id.icon_touch_target,
-                        size.iconSlotDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    if (hideIcons) {
+                        val rawLabel = row.app.customLabel
+                            ?: InstalledAppsRepository.resolveCurrentLabel(context, row.app)
+                        val headerLabel = formatNoIconAppLabel(
+                            rawLabel,
+                            row.totalNotificationCount,
+                            row.notifications.size
+                        )
+                        setViewVisibility(R.id.icon_touch_target, View.GONE)
+                        setViewVisibility(R.id.notif_app_label, View.VISIBLE)
+                        setTextViewTextSize(R.id.notif_app_label, TypedValue.COMPLEX_UNIT_SP, size.labelSp)
+                        setViewPadding(R.id.notif_app_label, 0, 0, 0, notifLineVPadPx)
+                        setTextViewText(R.id.notif_app_label, headerLabel)
+                        setOnClickFillInIntent(
+                            R.id.notif_app_label,
+                            WidgetActionActivity.fillInLaunchApp(row.app)
+                        )
+                    } else {
+                        val iconBitmap = IconBadgeRenderer.getAppIconBitmap(
+                            context = context,
+                            entry = row.app,
+                            size = size,
+                            totalNotificationCount = row.totalNotificationCount,
+                            visibleNotificationCount = row.notifications.size,
+                            iconStyle = config.iconStyle,
+                            textColor = config.textColor
+                        )
+                        setViewVisibility(R.id.notif_app_label, View.GONE)
+                        setViewVisibility(R.id.icon_touch_target, View.VISIBLE)
+                        setViewLayoutWidth(
+                            R.id.icon_touch_target,
+                            size.iconSlotDp,
+                            TypedValue.COMPLEX_UNIT_DIP
+                        )
+                        setViewLayoutHeight(
+                            R.id.icon_touch_target,
+                            size.iconSlotDp,
+                            TypedValue.COMPLEX_UNIT_DIP
+                        )
+                        setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setImageViewBitmap(R.id.app_icon, iconBitmap)
+                        setOnClickFillInIntent(
+                            R.id.icon_touch_target,
+                            WidgetActionActivity.fillInLaunchApp(row.app)
+                        )
+                    }
                     setViewLayoutMargin(
                         R.id.notif_text_column,
                         textGapMarginEdge,
-                        size.textGapDp,
+                        textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
 
-                    setImageViewBitmap(R.id.app_icon, iconBitmap)
-                    setOnClickFillInIntent(
-                        R.id.icon_touch_target,
-                        WidgetActionActivity.fillInLaunchApp(row.app)
-                    )
-
+                    val notifIndentDp = if (hideIcons) size.textGapDp else 0f
                     for (i in NOTIF_LINE_IDS.indices) {
                         val viewId = NOTIF_LINE_IDS[i]
                         val notif = row.notifications.getOrNull(i)
@@ -408,6 +441,12 @@ object WidgetRenderer {
                             setViewVisibility(viewId, View.VISIBLE)
                             setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, size.notifSp)
                             setViewPadding(viewId, 0, notifLineVPadPx, 0, notifLineVPadPx)
+                            setViewLayoutMargin(
+                                viewId,
+                                textGapMarginEdge,
+                                notifIndentDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
                             setTextViewText(viewId, formatNotificationSpannable(notif))
                             setOnClickFillInIntent(
                                 viewId,
@@ -422,33 +461,42 @@ object WidgetRenderer {
 
             is WidgetRow.FolderAppRow -> {
                 val layoutId = selectAppLayout(config.textColor, config.dropShadow, alignment)
-                val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
-                    context = context,
-                    groupId = row.groupId,
-                    folderIconOverride = row.folderIconOverride,
-                    size = size,
-                    totalNotificationCount = row.totalNotificationCount,
-                    visibleNotificationCount = 0,
-                    iconStyle = config.iconStyle,
-                    textColor = config.textColor
-                )
-                val showLabel = config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
-                val label = if (showLabel) row.groupName else ""
+                val showLabel = hideIcons || config.appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
+                val label = when {
+                    !showLabel -> ""
+                    hideIcons -> formatNoIconAppLabel(row.groupName, row.totalNotificationCount, 0)
+                    else -> row.groupName
+                }
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.app_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
-                    setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    if (hideIcons) {
+                        setViewVisibility(R.id.icon_box, View.GONE)
+                    } else {
+                        val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
+                            context = context,
+                            groupId = row.groupId,
+                            folderIconOverride = row.folderIconOverride,
+                            size = size,
+                            totalNotificationCount = row.totalNotificationCount,
+                            visibleNotificationCount = 0,
+                            iconStyle = config.iconStyle,
+                            textColor = config.textColor
+                        )
+                        setViewVisibility(R.id.icon_box, View.VISIBLE)
+                        setViewLayoutWidth(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.icon_box, size.iconSlotDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setImageViewBitmap(R.id.app_icon, iconBitmap)
+                    }
                     setViewLayoutMargin(
                         R.id.app_label,
                         textGapMarginEdge,
-                        size.textGapDp,
+                        textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
                     setTextViewTextSize(R.id.app_label, TypedValue.COMPLEX_UNIT_SP, size.labelSp)
 
-                    setImageViewBitmap(R.id.app_icon, iconBitmap)
                     setTextViewText(R.id.app_label, label)
                     setViewVisibility(R.id.app_label, if (showLabel) View.VISIBLE else View.INVISIBLE)
                     setOnClickFillInIntent(
@@ -460,43 +508,62 @@ object WidgetRenderer {
 
             is WidgetRow.FolderNotificationRow -> {
                 val layoutId = selectNotifLayout(config.textColor, config.dropShadow, alignment)
-                val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
-                    context = context,
-                    groupId = row.groupId,
-                    folderIconOverride = row.folderIconOverride,
-                    size = size,
-                    totalNotificationCount = row.totalNotificationCount,
-                    visibleNotificationCount = row.notifications.size,
-                    iconStyle = config.iconStyle,
-                    textColor = config.textColor
-                )
                 RemoteViews(context.packageName, layoutId).apply {
                     setViewPadding(R.id.notif_row_root, hPadPx, vPadPx, hPadPx, vPadPx)
-                    setViewLayoutWidth(
-                        R.id.icon_touch_target,
-                        size.iconSlotDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                    setViewLayoutHeight(
-                        R.id.icon_touch_target,
-                        size.iconSlotDp,
-                        TypedValue.COMPLEX_UNIT_DIP
-                    )
-                    setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
-                    setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                    if (hideIcons) {
+                        val headerLabel = formatNoIconAppLabel(
+                            row.groupName,
+                            row.totalNotificationCount,
+                            row.notifications.size
+                        )
+                        setViewVisibility(R.id.icon_touch_target, View.GONE)
+                        setViewVisibility(R.id.notif_app_label, View.VISIBLE)
+                        setTextViewTextSize(R.id.notif_app_label, TypedValue.COMPLEX_UNIT_SP, size.labelSp)
+                        setViewPadding(R.id.notif_app_label, 0, 0, 0, notifLineVPadPx)
+                        setTextViewText(R.id.notif_app_label, headerLabel)
+                        setOnClickFillInIntent(
+                            R.id.notif_app_label,
+                            WidgetActionActivity.fillInOpenFolder(row.appWidgetId, row.groupId)
+                        )
+                    } else {
+                        val iconBitmap = IconBadgeRenderer.getFolderIconBitmap(
+                            context = context,
+                            groupId = row.groupId,
+                            folderIconOverride = row.folderIconOverride,
+                            size = size,
+                            totalNotificationCount = row.totalNotificationCount,
+                            visibleNotificationCount = row.notifications.size,
+                            iconStyle = config.iconStyle,
+                            textColor = config.textColor
+                        )
+                        setViewVisibility(R.id.notif_app_label, View.GONE)
+                        setViewVisibility(R.id.icon_touch_target, View.VISIBLE)
+                        setViewLayoutWidth(
+                            R.id.icon_touch_target,
+                            size.iconSlotDp,
+                            TypedValue.COMPLEX_UNIT_DIP
+                        )
+                        setViewLayoutHeight(
+                            R.id.icon_touch_target,
+                            size.iconSlotDp,
+                            TypedValue.COMPLEX_UNIT_DIP
+                        )
+                        setViewLayoutWidth(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setViewLayoutHeight(R.id.app_icon, size.iconSizeDp, TypedValue.COMPLEX_UNIT_DIP)
+                        setImageViewBitmap(R.id.app_icon, iconBitmap)
+                        setOnClickFillInIntent(
+                            R.id.icon_touch_target,
+                            WidgetActionActivity.fillInOpenFolder(row.appWidgetId, row.groupId)
+                        )
+                    }
                     setViewLayoutMargin(
                         R.id.notif_text_column,
                         textGapMarginEdge,
-                        size.textGapDp,
+                        textGapDp,
                         TypedValue.COMPLEX_UNIT_DIP
                     )
 
-                    setImageViewBitmap(R.id.app_icon, iconBitmap)
-                    setOnClickFillInIntent(
-                        R.id.icon_touch_target,
-                        WidgetActionActivity.fillInOpenFolder(row.appWidgetId, row.groupId)
-                    )
-
+                    val notifIndentDp = if (hideIcons) size.textGapDp else 0f
                     for (i in NOTIF_LINE_IDS.indices) {
                         val viewId = NOTIF_LINE_IDS[i]
                         val item = row.notifications.getOrNull(i)
@@ -504,6 +571,12 @@ object WidgetRenderer {
                             setViewVisibility(viewId, View.VISIBLE)
                             setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, size.notifSp)
                             setViewPadding(viewId, 0, notifLineVPadPx, 0, notifLineVPadPx)
+                            setViewLayoutMargin(
+                                viewId,
+                                textGapMarginEdge,
+                                notifIndentDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
                             setTextViewText(viewId, formatNotificationSpannable(item.notification))
                             setOnClickFillInIntent(
                                 viewId,
@@ -597,6 +670,16 @@ object WidgetRenderer {
             TypedValue.COMPLEX_UNIT_DIP
         )
         setTextViewTextSize(R.id.status_label, TypedValue.COMPLEX_UNIT_SP, size.notifSp)
+    }
+
+    internal fun formatNoIconAppLabel(
+        label: String,
+        totalNotificationCount: Int,
+        visibleNotificationCount: Int
+    ): String = if (totalNotificationCount > visibleNotificationCount) {
+        "$label ($totalNotificationCount)"
+    } else {
+        label
     }
 
     internal fun formatNotificationSpannable(notif: FilteredNotification): CharSequence {

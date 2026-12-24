@@ -1,0 +1,4 @@
+- Added folder icons & popup launcher for collapsible app groups
+- Improved icon pack filtering, matching, and picker UI
+- Enabled R8 code and resource shrinking for smaller release builds
+- Updated store listing description and compatibility details

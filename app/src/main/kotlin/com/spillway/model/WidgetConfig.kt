@@ -65,6 +65,11 @@ sealed interface IconStyle {
         override val cacheKey: String
             get() = "mono:${tint.name}:${shape.name}"
     }
+
+    @Serializable
+    data object None : IconStyle {
+        override val cacheKey: String = "none"
+    }
 }
 
 /**

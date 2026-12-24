@@ -1,5 +1,7 @@
 package com.spillway.model
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -75,5 +77,19 @@ class WidgetConfigTest {
             )
         )
         assertEquals("Chat, Camera & 1 more", cfg.displayTitle())
+    }
+
+    @Test
+    fun `IconStyle None round-trips through JSON serialization`() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val original = WidgetConfig(
+            appWidgetId = 9,
+            appLabelVisibility = AppLabelVisibility.NEVER,
+            iconStyle = IconStyle.None
+        )
+        val encoded = json.encodeToString(original)
+        val decoded = json.decodeFromString<WidgetConfig>(encoded)
+        assertEquals(IconStyle.None, decoded.iconStyle)
+        assertEquals(AppLabelVisibility.NEVER, decoded.appLabelVisibility)
     }
 }

@@ -575,6 +575,7 @@ private fun WidgetSummaryCard(
                 IconPackRepository.resolveIconPackLabel(context, style.packageName) ?: "Icon Pack"
             }
             is IconStyle.Monochrome -> "Mono (${style.tint.displayLabel})"
+            is IconStyle.None -> "None"
         }
     }
     val textToneLabel = config.textColor.name.lowercase().replaceFirstChar { it.uppercase() }

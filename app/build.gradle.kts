@@ -39,8 +39,8 @@ android {
         applicationId = "com.spillway"
         minSdk = 36
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     signingConfigs {

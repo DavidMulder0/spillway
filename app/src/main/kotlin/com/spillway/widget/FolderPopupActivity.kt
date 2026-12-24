@@ -18,6 +18,7 @@ import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.window.OnBackInvokedDispatcher
 import com.spillway.R
 import com.spillway.data.WidgetConfigStore
 import com.spillway.model.AppLabelVisibility
@@ -46,6 +47,11 @@ class FolderPopupActivity : Activity() {
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID
         )
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT
+        ) {
+            dismissAnimated()
+        }
         val groupId = intent.getStringExtra(EXTRA_GROUP_ID)
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || groupId.isNullOrEmpty()) {
             finish()
@@ -194,11 +200,6 @@ class FolderPopupActivity : Activity() {
         overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
     }
 
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        dismissAnimated()
-    }
-
     private fun animateEnter(card: View, density: Float) {
         currentAnimator?.cancel()
         val startOffsetY = 10f * density
@@ -274,9 +275,8 @@ class FolderPopupActivity : Activity() {
             }
 
             is WidgetRow.NotificationAppRow -> {
-                val iconTarget = view.findViewById<View>(R.id.icon_touch_target)
-                iconTarget?.setOnClickListener {
-                    val bounds = Rect().also { iconTarget.getGlobalVisibleRect(it) }
+                val launchHandler = View.OnClickListener { target ->
+                    val bounds = Rect().also { target.getGlobalVisibleRect(it) }
                     WidgetActionActivity.launchApp(
                         activity = this,
                         packageName = row.app.packageName,
@@ -286,6 +286,8 @@ class FolderPopupActivity : Activity() {
                     )
                     finish()
                 }
+                view.findViewById<View>(R.id.icon_touch_target)?.setOnClickListener(launchHandler)
+                view.findViewById<View>(R.id.notif_app_label)?.setOnClickListener(launchHandler)
                 for (i in WidgetRenderer.NOTIF_LINE_IDS.indices) {
                     val notif = row.notifications.getOrNull(i) ?: continue
                     val lineView = view.findViewById<View>(WidgetRenderer.NOTIF_LINE_IDS[i]) ?: continue

@@ -613,4 +613,42 @@ class WidgetRowBuilderTest {
             AppGroup(name = "Folder", isCollapsible = true, displayMode = GroupDisplayMode.FOLDER).effectiveDisplayMode
         )
     }
+
+    @Test
+    fun `IconStyle None falls back ICON_ROW groups to vertical rows and updates stableIds`() {
+        val a1 = app(1)
+        val a2 = app(2)
+        val a3 = app(3)
+        val group = AppGroup(
+            id = "tools",
+            name = "Tools",
+            displayMode = GroupDisplayMode.ICON_ROW,
+            apps = listOf(a1, a2, a3)
+        )
+        val notifs = mapOf(a2.packageProfileKey to notifSummary(2))
+
+        val systemConfig = WidgetConfig(appWidgetId = 90, iconStyle = IconStyle.System, groups = listOf(group))
+        val noneConfig = systemConfig.copy(iconStyle = IconStyle.None)
+
+        val systemRows = WidgetRowBuilder.buildRows(systemConfig, notifs, true, 300)
+        assertEquals(2, systemRows.size)
+        assertTrue(systemRows[0] is WidgetRow.NotificationAppRow)
+        assertTrue(systemRows[1] is WidgetRow.CollapsedIconsRow)
+
+        val noneRows = WidgetRowBuilder.buildRows(noneConfig, notifs, true, 300)
+        assertEquals(3, noneRows.size)
+        assertEquals(a1, (noneRows[0] as WidgetRow.StandardAppRow).app)
+        assertEquals(a2, (noneRows[1] as WidgetRow.NotificationAppRow).app)
+        assertEquals(a3, (noneRows[2] as WidgetRow.StandardAppRow).app)
+
+        assertNotEquals(systemRows[0].stableId, noneRows[1].stableId)
+    }
+
+    @Test
+    fun `formatNoIconAppLabel appends count only when total exceeds visible`() {
+        assertEquals("Messages", WidgetRenderer.formatNoIconAppLabel("Messages", 0, 0))
+        assertEquals("Messages", WidgetRenderer.formatNoIconAppLabel("Messages", 3, 3))
+        assertEquals("Messages (5)", WidgetRenderer.formatNoIconAppLabel("Messages", 5, 3))
+        assertEquals("Messages (2)", WidgetRenderer.formatNoIconAppLabel("Messages", 2, 0))
+    }
 }

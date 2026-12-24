@@ -4,6 +4,7 @@ import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
 import com.spillway.model.GroupDisplayMode
 import com.spillway.model.IconOverride
+import com.spillway.model.IconStyle
 import com.spillway.model.NetworkCondition
 import com.spillway.model.PackageProfileKey
 import com.spillway.model.WidgetConfig
@@ -130,6 +131,11 @@ object WidgetRowBuilder {
                 }
 
                 GroupDisplayMode.ICON_ROW -> {
+                    if (config.iconStyle is IconStyle.None) {
+                        appendIndividualAppRows(rows, group, notifications, styleKey)
+                        continue
+                    }
+
                     // Partial expansion: pull out notifying apps in group order,
                     // keep remaining quiet apps packed into horizontal left-aligned icon row(s).
                     val notifyingApps = ArrayList<Pair<Int, AppEntry>>()
