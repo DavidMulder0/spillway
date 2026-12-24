@@ -6,7 +6,7 @@ A minimalist, Niagara-style app and notification list as a transparent Android h
 ![Android 17+](https://img.shields.io/badge/Android-17%2B%20(API%2037)-3DDC84)
 
 <p align="center">
-  <img src="docs/assets/example-homescreen.jpg" alt="Spillway home screen example" width="300" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.jpeg" alt="Spillway home screen example" width="300" />
 </p>
 
 ## Why (and the name)
