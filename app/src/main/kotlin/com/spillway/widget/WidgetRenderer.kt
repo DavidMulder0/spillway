@@ -18,6 +18,7 @@ import com.spillway.R
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.data.WhatsNewStore
 import com.spillway.data.WidgetConfigStore
+import com.spillway.model.ActionButtonMode
 import com.spillway.model.AppEntry
 import com.spillway.model.AppLabelVisibility
 import com.spillway.model.IconStyle
@@ -153,6 +154,7 @@ object WidgetRenderer {
             val config = store.load(id)
             val style = config.iconStyle
             if (style is IconStyle.IconPack && style.packageName == packageName) return true
+            if (config.actionButtonIconOverride?.packPackage == packageName) return true
             if (config.groups.any { group ->
                     group.folderIconOverride?.packPackage == packageName ||
                         group.apps.any { app -> app.iconOverride?.packPackage == packageName }
@@ -175,7 +177,8 @@ object WidgetRenderer {
         val store = WidgetConfigStore(appContext)
         for (id in ids) {
             val config = store.load(id)
-            val usesPack = (config.iconStyle as? IconStyle.IconPack)?.packageName == packageName
+            val usesPack = (config.iconStyle as? IconStyle.IconPack)?.packageName == packageName ||
+                config.actionButtonIconOverride?.packPackage == packageName
             val containsOrOverrides = config.groups.any { group ->
                 group.folderIconOverride?.packPackage == packageName ||
                     group.apps.any { app ->
@@ -281,7 +284,79 @@ object WidgetRenderer {
         )
         rootViews.setPendingIntentTemplate(R.id.widget_list, pendingTemplate)
 
+        bindActionButtonOverlay(appContext, rootViews, config, appWidgetId, density)
+
         manager.updateAppWidget(appWidgetId, rootViews)
+    }
+
+    private fun bindActionButtonOverlay(
+        context: Context,
+        rootViews: RemoteViews,
+        config: WidgetConfig,
+        appWidgetId: Int,
+        density: Float
+    ) {
+        val mode = config.actionButtonMode
+        if (mode == ActionButtonMode.NONE) {
+            rootViews.setViewVisibility(R.id.widget_action_button_end, View.GONE)
+            rootViews.setViewVisibility(R.id.widget_action_button_start, View.GONE)
+            return
+        }
+
+        val isRightAligned = config.alignment == WidgetAlignment.RIGHT
+        val activeContainerId = if (isRightAligned) R.id.widget_action_button_start else R.id.widget_action_button_end
+        val activeIconId = if (isRightAligned) R.id.widget_action_icon_start else R.id.widget_action_icon_end
+        val inactiveContainerId = if (isRightAligned) R.id.widget_action_button_end else R.id.widget_action_button_start
+
+        rootViews.setViewVisibility(inactiveContainerId, View.GONE)
+        rootViews.setViewVisibility(activeContainerId, View.VISIBLE)
+
+        val slotDp = (config.size.iconSlotDp * 0.92f).coerceIn(36f, 64f)
+        val iconDp = (config.size.iconSizeDp * 0.78f).coerceIn(26f, 48f)
+        rootViews.setViewLayoutWidth(activeContainerId, slotDp, TypedValue.COMPLEX_UNIT_DIP)
+        rootViews.setViewLayoutHeight(activeContainerId, slotDp, TypedValue.COMPLEX_UNIT_DIP)
+        rootViews.setViewLayoutWidth(activeIconId, iconDp, TypedValue.COMPLEX_UNIT_DIP)
+        rootViews.setViewLayoutHeight(activeIconId, iconDp, TypedValue.COMPLEX_UNIT_DIP)
+
+        val padding = config.padding.normalized()
+        val sideMarginDp = (if (isRightAligned) padding.leftDp else padding.rightDp).toFloat()
+        val bottomMarginDp = padding.bottomDp.toFloat()
+        rootViews.setViewLayoutMargin(
+            activeContainerId,
+            if (isRightAligned) RemoteViews.MARGIN_START else RemoteViews.MARGIN_END,
+            sideMarginDp,
+            TypedValue.COMPLEX_UNIT_DIP
+        )
+        rootViews.setViewLayoutMargin(
+            activeContainerId,
+            RemoteViews.MARGIN_BOTTOM,
+            bottomMarginDp,
+            TypedValue.COMPLEX_UNIT_DIP
+        )
+
+        val iconBitmap = IconBadgeRenderer.renderActionButtonIcon(
+            context = context,
+            mode = mode,
+            actionIconOverride = config.actionButtonIconOverride,
+            size = config.size,
+            iconStyle = config.iconStyle,
+            textColor = config.textColor,
+            customTextColor = config.effectiveIconColorArgb
+        )
+        rootViews.setImageViewBitmap(activeIconId, iconBitmap)
+
+        val launchIntent = WidgetActionActivity.openAppListIntent(
+            context = context,
+            appWidgetId = appWidgetId,
+            startWithSearch = mode == ActionButtonMode.SEARCH
+        )
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            appWidgetId * 10 + 7,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        rootViews.setOnClickPendingIntent(activeContainerId, pendingIntent)
     }
 
     internal fun buildItemRemoteViews(

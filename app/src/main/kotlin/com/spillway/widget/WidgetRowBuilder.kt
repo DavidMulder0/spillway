@@ -109,7 +109,8 @@ object WidgetRowBuilder {
         hasNotificationAccess: Boolean,
         minWidthDp: Int,
         networkCondition: NetworkCondition = NetworkCondition.WIFI,
-        whatsNew: WhatsNewItem? = null
+        whatsNew: WhatsNewItem? = null,
+        nowMs: Long = System.currentTimeMillis()
     ): List<WidgetRow> {
         val rows = ArrayList<WidgetRow>()
         val padding = config.padding.normalized()
@@ -132,7 +133,10 @@ object WidgetRowBuilder {
             )
         }
 
-        if (config.totalAppCount == 0) {
+        val hasAnyActiveApp = config.groups.any { group ->
+            group.apps.any { it.isActiveAt(nowMs) }
+        }
+        if (!hasAnyActiveApp) {
             rows += WidgetRow.EmptyConfigRow(
                 stableId = stableHash64("status:empty:${config.appWidgetId}:$styleKey"),
                 appWidgetId = config.appWidgetId
@@ -146,8 +150,10 @@ object WidgetRowBuilder {
             horizontalPaddingDp = (padding.leftDp + padding.rightDp).toFloat()
         )
 
-        for (group in config.groups) {
-            if (group.apps.isEmpty()) continue
+        for (rawGroup in config.groups) {
+            val activeApps = rawGroup.apps.filter { it.isActiveAt(nowMs) }
+            if (activeApps.isEmpty()) continue
+            val group = if (activeApps.size == rawGroup.apps.size) rawGroup else rawGroup.copy(apps = activeApps)
             if (!group.isVisibleOn(networkCondition)) continue
 
             when (group.effectiveDisplayMode) {

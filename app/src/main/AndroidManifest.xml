@@ -86,6 +86,25 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Spillway.FolderPopup" />
 
+        <!-- Opaque Niagara-style App List Overlay -->
+        <activity
+            android:name=".widget.AppListActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Spillway.AppList"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Zero-UI Trampoline for Pinned App List Home Screen Shortcuts -->
+        <activity
+            android:name=".widget.ShortcutTrampolineActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Spillway.NoDisplay" />
+
         <!-- Home Screen AppWidgetProvider -->
         <receiver
             android:name=".widget.SpillwayWidgetReceiver"

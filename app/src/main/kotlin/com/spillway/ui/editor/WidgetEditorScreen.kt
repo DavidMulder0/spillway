@@ -156,6 +156,7 @@ fun WidgetEditorScreen(
     var activePickerGroupId by remember { mutableStateOf<String?>(null) }
     var iconPickerTargetKey by remember { mutableStateOf<String?>(null) }
     var folderIconPickerGroupId by remember { mutableStateOf<String?>(null) }
+    var showActionIconPicker by remember { mutableStateOf(false) }
     var configuringAppKey by remember { mutableStateOf<String?>(null) }
     var renamingGroup by remember { mutableStateOf<AppGroup?>(null) }
     var networkDialogGroup by remember { mutableStateOf<AppGroup?>(null) }
@@ -282,10 +283,15 @@ fun WidgetEditorScreen(
                         }
                     },
                     onMoveApp = { groupId, fromIdx, toIdx ->
+                        val nowMs = System.currentTimeMillis()
                         updateGroup(groupId) { g ->
+                            val activeIndices = g.apps.indices.filter { g.apps[it].isActiveAt(nowMs) }
+                            if (fromIdx !in activeIndices.indices || toIdx !in activeIndices.indices) return@updateGroup g
                             val mutable = g.apps.toMutableList()
-                            val moved = mutable.removeAt(fromIdx)
-                            mutable.add(toIdx, moved)
+                            val realFrom = activeIndices[fromIdx]
+                            val realTo = activeIndices[toIdx]
+                            val moved = mutable.removeAt(realFrom)
+                            mutable.add(realTo, moved)
                             g.copy(apps = mutable)
                         }
                     },
@@ -325,12 +331,22 @@ fun WidgetEditorScreen(
                 )
 
                 EditorTab.BEHAVIOR -> BehaviorTab(
+                    appWidgetId = config.appWidgetId,
                     iconStyle = config.iconStyle,
+                    alignment = config.alignment,
+                    size = config.size,
+                    textColor = config.textColor,
+                    effectiveIconColorArgb = config.effectiveIconColorArgb,
                     appLabelVisibility = config.appLabelVisibility,
                     badgeTapAction = config.badgeTapAction,
+                    actionButtonMode = config.actionButtonMode,
+                    actionButtonIconOverride = config.actionButtonIconOverride,
                     smartDisplayNotifications = config.smartDisplayNotifications,
                     onAppLabelVisibilityChange = { config = config.copy(appLabelVisibility = it) },
                     onBadgeTapActionChange = { config = config.copy(badgeTapAction = it) },
+                    onActionButtonModeChange = { config = config.copy(actionButtonMode = it) },
+                    onPickActionButtonIcon = { showActionIconPicker = true },
+                    onResetActionButtonIcon = { config = config.copy(actionButtonIconOverride = null) },
                     onSmartDisplayNotificationsChange = {
                         config = config.copy(smartDisplayNotifications = it)
                     }
@@ -350,12 +366,25 @@ fun WidgetEditorScreen(
     // Searchable App Picker Bottom Sheet
     val pickerGroup = config.groups.firstOrNull { it.id == activePickerGroupId }
     if (pickerGroup != null) {
+        val nowMs = System.currentTimeMillis()
+        val activePickerApps = pickerGroup.apps.filter { it.isActiveAt(nowMs) }
+        val expiredByKey = pickerGroup.apps
+            .filter { it.isExpiredAt(nowMs) }
+            .associateBy { it.uniqueKey }
         AppPickerSheet(
             groupName = pickerGroup.name,
             installedApps = installedApps,
-            currentGroupApps = pickerGroup.apps,
+            currentGroupApps = activePickerApps,
             onApplySelection = { updatedApps ->
-                updateGroup(pickerGroup.id) { it.copy(apps = updatedApps) }
+                val keptKeys = updatedApps.mapTo(HashSet()) { it.uniqueKey }
+                // Preserve any hidden soft-expired apps not re-selected so their previous position stays remembered.
+                val stillExpired = expiredByKey.values.filter { it.uniqueKey !in keptKeys }
+                updateGroup(pickerGroup.id) { g ->
+                    g.copy(apps = updatedApps.map { entry ->
+                        // If a soft-expired app was re-checked in the picker, reactivate it permanently.
+                        if (entry.uniqueKey in expiredByKey) entry.copy(expiresAtEpochMs = null) else entry
+                    } + stillExpired)
+                }
                 activePickerGroupId = null
             },
             onDismiss = { activePickerGroupId = null }
@@ -453,6 +482,33 @@ fun WidgetEditorScreen(
                         )
                     }
 
+                    val remainingLabel = configuringApp.formatRemainingLabel()
+                    if (remainingLabel != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Temporary ($remainingLabel)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(onClick = {
+                                config = config.copy(groups = config.groups.map { g ->
+                                    g.copy(apps = g.apps.map {
+                                        if (it.uniqueKey == configuringApp.uniqueKey) {
+                                            it.copy(expiresAtEpochMs = null)
+                                        } else it
+                                    })
+                                })
+                                configuringAppKey = null
+                            }) {
+                                Text("Make permanent")
+                            }
+                        }
+                    }
+
                     TextButton(onClick = {
                         config = config.copy(groups = config.groups.map { g ->
                             g.copy(apps = g.apps.filterNot { it.uniqueKey == configuringApp.uniqueKey })
@@ -518,6 +574,24 @@ fun WidgetEditorScreen(
                 folderIconPickerGroupId = null
             },
             onDismiss = { folderIconPickerGroupId = null }
+        )
+    }
+
+    // Action Button Icon Picker Sheet
+    if (showActionIconPicker) {
+        IconPickerSheet(
+            title = "${config.actionButtonMode.displayLabel} button icon",
+            currentOverride = config.actionButtonIconOverride,
+            installedIconPacks = installedIconPacks,
+            globalIconStyle = config.iconStyle,
+            defaultButtonLabel = "Auto",
+            isFolderPicker = false,
+            aliasKey = "action:${config.actionButtonMode.name}",
+            onPick = { ovr ->
+                config = config.copy(actionButtonIconOverride = ovr)
+                showActionIconPicker = false
+            },
+            onDismiss = { showActionIconPicker = false }
         )
     }
 
@@ -828,7 +902,9 @@ private fun GroupEditorCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val countLabel = "${group.apps.size} app${if (group.apps.size == 1) "" else "s"}"
+                    val nowMs = System.currentTimeMillis()
+                    val activeApps = group.apps.filter { it.isActiveAt(nowMs) }
+                    val countLabel = "${activeApps.size} app${if (activeApps.size == 1) "" else "s"}"
                     val networkLabel = formatNetworkSummary(group.visibleOnNetworks)
                     Text(
                         text = if (networkLabel != null) "$countLabel · $networkLabel" else countLabel,
@@ -954,7 +1030,9 @@ private fun GroupEditorCard(
                 }
             }
 
-            if (group.apps.isEmpty()) {
+            val nowMs = System.currentTimeMillis()
+            val activeApps = group.apps.filter { it.isActiveAt(nowMs) }
+            if (activeApps.isEmpty()) {
                 Text(
                     text = "No apps in this group yet.",
                     style = MaterialTheme.typography.bodySmall,
@@ -963,7 +1041,7 @@ private fun GroupEditorCard(
                 )
             } else {
                 DragReorderColumn(
-                    items = group.apps,
+                    items = activeApps,
                     itemKey = { it.uniqueKey },
                     verticalSpacing = 4.dp,
                     onMove = onMoveApp
@@ -997,10 +1075,16 @@ private fun GroupEditorCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val limitText = notificationLimitLabel(app.maxNotifications)
+                            val expiryText = app.formatRemainingLabel(nowMs)
                             Text(
-                                text = notificationLimitLabel(app.maxNotifications),
+                                text = if (expiryText != null) "$limitText · $expiryText" else limitText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (expiryText != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1014,7 +1098,7 @@ private fun GroupEditorCard(
                 onClick = onAddAppsClick,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (group.apps.isEmpty()) "+ Add Apps" else "Edit Apps (${group.apps.size})")
+                Text(if (activeApps.isEmpty()) "+ Add Apps" else "Edit Apps (${activeApps.size})")
             }
         }
     }

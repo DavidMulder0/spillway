@@ -55,12 +55,21 @@ class WidgetBackupTest {
             )
         )
 
-        val encoded = WidgetBackupCodec.encode(widgets, exportedAtEpochMs = 1_700_000_000_000L)
+        val hiddenState = HiddenAppsState(
+            hiddenKeys = setOf("com.example.hidden/Main#0"),
+            unhiddenKeys = setOf("com.example.pack/Main#0")
+        )
+        val encoded = WidgetBackupCodec.encode(
+            widgets,
+            exportedAtEpochMs = 1_700_000_000_000L,
+            hiddenApps = hiddenState
+        )
         val decoded = WidgetBackupCodec.decode(encoded).getOrThrow()
 
         assertEquals(WidgetBackup.CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(1_700_000_000_000L, decoded.exportedAtEpochMs)
         assertEquals(widgets, decoded.widgets)
+        assertEquals(hiddenState, decoded.hiddenApps)
     }
 
     @Test

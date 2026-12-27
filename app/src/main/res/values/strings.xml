@@ -22,4 +22,5 @@
     <string name="preview_notif_2"><b>Sam</b> Dinner at 7?</string>
     <string name="preview_notif_badge">4</string>
     <string name="popup_clear_all">Clear all</string>
+    <string name="action_button_desc">Open app list</string>
 </resources>

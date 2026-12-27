@@ -64,6 +64,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.spillway.data.IconPackRepository
 import com.spillway.data.InstalledAppsRepository
+import com.spillway.data.HiddenAppsStore
 import com.spillway.data.WidgetBackupCodec
 import com.spillway.data.WidgetConfigStore
 import com.spillway.model.IconStyle
@@ -282,7 +283,8 @@ private fun WidgetsDashboardScreen(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val configs = store.collectExportableConfigs(activeWidgetIds)
-                    val payload = WidgetBackupCodec.encode(configs)
+                    val hiddenApps = HiddenAppsStore(context).loadState()
+                    val payload = WidgetBackupCodec.encode(configs, hiddenApps = hiddenApps)
                     context.contentResolver.openOutputStream(uri)?.use { stream ->
                         stream.bufferedWriter(Charsets.UTF_8).use { writer ->
                             writer.write(payload)
@@ -323,6 +325,9 @@ private fun WidgetsDashboardScreen(
                         existingActiveIds = activeWidgetIds.toSet(),
                         transform = { InstalledAppsRepository.normalizeUserSerials(context, it) }
                     )
+                    backup.hiddenApps?.let { restoredHidden ->
+                        HiddenAppsStore(context).saveState(restoredHidden)
+                    }
                     imported.size
                 }
             }

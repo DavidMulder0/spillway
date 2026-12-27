@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.content.res.XmlResourceParser
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import com.spillway.model.ActionButtonMode
 import com.spillway.model.AppEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -267,6 +268,52 @@ object IconPackRepository {
     ): Drawable? {
         val filter = getPackFilter(context, packPackage) ?: return null
         val drawableName = filter.resolveDefaultFolderDrawable() ?: return null
+        return loadDrawableByName(context, packPackage, drawableName, densityDpi)
+    }
+
+    fun listPackActionSuggestions(
+        context: Context,
+        packPackage: String,
+        mode: ActionButtonMode
+    ): List<String> {
+        val filter = getPackFilter(context, packPackage) ?: return emptyList()
+        val preferred = when (mode) {
+            ActionButtonMode.SEARCH -> IconPackFilter.PREFERRED_SEARCH_NAMES
+            ActionButtonMode.APPS -> IconPackFilter.PREFERRED_APPS_NAMES
+            ActionButtonMode.NONE -> return emptyList()
+        }
+        val prefixes = when (mode) {
+            ActionButtonMode.SEARCH -> listOf("search", "ic_search", "find", "magnifier")
+            ActionButtonMode.APPS -> listOf("all_apps", "ic_all_apps", "allapps", "app_drawer", "apps", "ic_apps", "drawer")
+            ActionButtonMode.NONE -> emptyList()
+        }
+        val ordered = LinkedHashSet<String>()
+        val lowerMap = HashMap<String, String>(filter.allDrawableNames.size)
+        for (name in filter.allDrawableNames) lowerMap.putIfAbsent(name.lowercase(), name)
+        for (name in preferred) {
+            lowerMap[name]?.let { ordered.add(it) }
+        }
+        for (name in filter.allDrawableNames) {
+            val lower = name.lowercase()
+            if (prefixes.any { lower.startsWith(it) }) {
+                ordered.add(name)
+            }
+        }
+        return ordered.toList()
+    }
+
+    fun loadDefaultActionDrawable(
+        context: Context,
+        packPackage: String,
+        mode: ActionButtonMode,
+        densityDpi: Int = context.resources.displayMetrics.densityDpi
+    ): Drawable? {
+        val filter = getPackFilter(context, packPackage) ?: return null
+        val drawableName = when (mode) {
+            ActionButtonMode.SEARCH -> filter.resolveDefaultSearchDrawable()
+            ActionButtonMode.APPS -> filter.resolveDefaultAppsDrawable()
+            ActionButtonMode.NONE -> null
+        } ?: return null
         return loadDrawableByName(context, packPackage, drawableName, densityDpi)
     }
 

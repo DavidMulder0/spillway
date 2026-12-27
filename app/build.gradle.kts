@@ -52,8 +52,8 @@ android {
         applicationId = "com.spillway"
         minSdk = 36
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
     }
 
     signingConfigs {
@@ -350,4 +350,91 @@ tasks.register("fetchFonts") {
         }
         println("Fetched ${specs.size} Google Fonts (${totalBytes / 1024} KB total).")
     }
+}
+
+tasks.register("fetchBloatwareList") {
+    group = "assets"
+    description = "Downloads UAD-NG uad_lists.json if older than 30 days and writes Recommended package names to app/src/main/assets/default_hidden_packages.txt."
+    val outFile = layout.projectDirectory.file("src/main/assets/default_hidden_packages.txt").asFile
+    val displayPath = "app/src/main/assets/default_hidden_packages.txt"
+    val sourceUrl = "https://raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/main/resources/assets/uad_lists.json"
+    val maxAgeMs = 30L * 24L * 60L * 60L * 1000L
+
+    doLast {
+        val nowMs = System.currentTimeMillis()
+        if (outFile.exists()) {
+            val updatedHeader = outFile.useLines { lines ->
+                lines.firstOrNull { it.startsWith("# updatedMs:") }
+            }
+            val lastUpdatedMs = updatedHeader
+                ?.substringAfter("# updatedMs:")
+                ?.trim()
+                ?.toLongOrNull()
+                ?: outFile.lastModified()
+            if (nowMs - lastUpdatedMs < maxAgeMs && outFile.length() > 0L) {
+                val ageDays = (nowMs - lastUpdatedMs) / (24L * 60L * 60L * 1000L)
+                println("default_hidden_packages.txt is up to date ($ageDays days old; refreshes after 30 days).")
+                return@doLast
+            }
+        }
+
+        val client = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build()
+        val req = HttpRequest.newBuilder(URI.create(sourceUrl)).GET().build()
+        val resp = runCatching {
+            client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        }.getOrElse { err ->
+            if (outFile.exists() && outFile.length() > 0L) {
+                println("[WARN] Could not refresh UAD-NG bloatware list (${err.message}); keeping existing file.")
+                return@doLast
+            }
+            error("Failed to download UAD-NG uad_lists.json: ${err.message}")
+        }
+        if (resp.statusCode() !in 200..299) {
+            if (outFile.exists() && outFile.length() > 0L) {
+                println("[WARN] UAD-NG returned HTTP ${resp.statusCode()}; keeping existing file.")
+                return@doLast
+            }
+            error("Failed to download UAD-NG uad_lists.json: HTTP ${resp.statusCode()}")
+        }
+
+        val body = resp.body()
+        // Parse top-level package entries with `"list": "Oem"` AND `"removal": "Recommended"`.
+        val entryRegex = Regex(
+            """"([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)"\s*:\s*\{([^{}]*)\}""",
+            setOf(RegexOption.DOT_MATCHES_ALL)
+        )
+        val listOemRegex = Regex(""""list"\s*:\s*"Oem"""", RegexOption.IGNORE_CASE)
+        val recommendedRegex = Regex(""""removal"\s*:\s*"Recommended"""", RegexOption.IGNORE_CASE)
+        val recommended = sortedSetOf<String>()
+        for (match in entryRegex.findAll(body)) {
+            val block = match.groupValues[2]
+            if (listOemRegex.containsMatchIn(block) && recommendedRegex.containsMatchIn(block)) {
+                recommended.add(match.groupValues[1])
+            }
+        }
+        check(recommended.size > 100) {
+            "Parsed unexpectedly few Oem+Recommended packages (${recommended.size}) from uad_lists.json"
+        }
+
+        outFile.parentFile?.mkdirs()
+        val content = buildString {
+            appendLine("# source: $sourceUrl")
+            appendLine("# filter: list == Oem && removal == Recommended")
+            appendLine("# updatedMs: $nowMs")
+            appendLine("# count: ${recommended.size}")
+            for (pkg in recommended) {
+                appendLine(pkg)
+            }
+        }
+        outFile.writeText(content, StandardCharsets.UTF_8)
+        println("Wrote ${recommended.size} Oem+Recommended bloatware packages to $displayPath (${content.length / 1024} KB).")
+    }
+}
+
+// Ensure asset merging always waits for fetchBloatwareList when both are requested together,
+// without forcing network access during normal offline / F-Droid builds.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    mustRunAfter("fetchBloatwareList")
 }

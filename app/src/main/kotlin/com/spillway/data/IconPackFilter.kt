@@ -49,6 +49,12 @@ data class IconPackFilter(
     fun resolveDefaultFolderDrawable(): String? =
         resolveDefaultFolderDrawable(folderCategoryDrawables, allDrawableNames)
 
+    fun resolveDefaultSearchDrawable(): String? =
+        resolveDefaultSearchDrawable(allDrawableNames)
+
+    fun resolveDefaultAppsDrawable(): String? =
+        resolveDefaultAppsDrawable(allDrawableNames)
+
     val hasMaskingAssets: Boolean
         get() = iconBacks.isNotEmpty() || iconMask != null || iconUpon != null
 
@@ -72,6 +78,79 @@ data class IconPackFilter(
             "directory",
             "ic_folder_default"
         )
+
+        val PREFERRED_SEARCH_NAMES = listOf(
+            "ic_search",
+            "search",
+            "ic_menu_search",
+            "search_icon",
+            "find",
+            "magnifier",
+            "google_search",
+            "ic_action_search"
+        )
+
+        val PREFERRED_APPS_NAMES = listOf(
+            "all_apps",
+            "ic_all_apps",
+            "ic_allapps",
+            "allapps",
+            "app_drawer",
+            "ic_app_drawer",
+            "apps",
+            "ic_apps",
+            "drawer",
+            "ic_drawer",
+            "grid",
+            "launcher_apps"
+        )
+
+        private val EXCLUDED_SEARCH_TERMS = listOf(
+            "voice", "mic", "lens", "visual", "image", "music", "song", "job", "flight", "hotel", "bar", "widget"
+        )
+
+        private val EXCLUDED_APPS_TERMS = listOf(
+            "store", "market", "backup", "lock", "hide", "vault", "settings", "manager", "info", "clone"
+        )
+
+        fun resolveDefaultSearchDrawable(allDrawables: Set<String>): String? =
+            resolvePreferredDrawable(
+                allDrawables = allDrawables,
+                preferredNames = PREFERRED_SEARCH_NAMES,
+                prefixes = listOf("search_", "ic_search_"),
+                excludedTerms = EXCLUDED_SEARCH_TERMS
+            )
+
+        fun resolveDefaultAppsDrawable(allDrawables: Set<String>): String? =
+            resolvePreferredDrawable(
+                allDrawables = allDrawables,
+                preferredNames = PREFERRED_APPS_NAMES,
+                prefixes = listOf("all_apps_", "ic_all_apps_", "app_drawer_", "ic_apps_"),
+                excludedTerms = EXCLUDED_APPS_TERMS
+            )
+
+        private fun resolvePreferredDrawable(
+            allDrawables: Set<String>,
+            preferredNames: List<String>,
+            prefixes: List<String>,
+            excludedTerms: List<String>
+        ): String? {
+            if (allDrawables.isEmpty()) return null
+            val lowerMap = HashMap<String, String>(allDrawables.size)
+            for (name in allDrawables) lowerMap.putIfAbsent(name.lowercase(), name)
+
+            for (preferred in preferredNames) {
+                lowerMap[preferred]?.let { return it }
+            }
+
+            return allDrawables
+                .filter { name ->
+                    val lower = name.lowercase()
+                    prefixes.any { lower.startsWith(it) } &&
+                        excludedTerms.none { term -> lower.contains(term) }
+                }
+                .minWithOrNull(compareBy<String> { it.length }.thenBy { it })
+        }
 
         private val EXCLUDED_APP_FOLDER_TERMS = listOf(
             "sync", "player", "music", "audio", "widget", "lock", "vault", "hide", "secret", "shortcut"

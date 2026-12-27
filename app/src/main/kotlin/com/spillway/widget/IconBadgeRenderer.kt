@@ -23,6 +23,7 @@ import com.spillway.data.IconAliasStore
 import com.spillway.data.IconPackFilter
 import com.spillway.data.IconPackRepository
 import com.spillway.data.InstalledAppsRepository
+import com.spillway.model.ActionButtonMode
 import com.spillway.model.AppEntry
 import com.spillway.model.IconOverride
 import com.spillway.model.IconShape
@@ -31,6 +32,7 @@ import com.spillway.model.MonochromeTint
 import com.spillway.model.SystemIconShape
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetSize
+import com.spillway.model.toneForColorArgb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -256,6 +258,173 @@ object IconBadgeRenderer {
         if (vector != null) {
             vector.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
             val glyphScale = if (shape == IconShape.GLYPH_ONLY) 0.90f else 0.56f
+            val glyphSize = (sizePx * glyphScale).roundToInt()
+            val offset = (sizePx - glyphSize) / 2
+            vector.setBounds(offset, offset, offset + glyphSize, offset + glyphSize)
+            vector.draw(canvas)
+        }
+        return bitmap
+    }
+
+    fun renderAdaptiveShortcutBitmap(
+        context: Context,
+        mode: ActionButtonMode,
+        actionIconOverride: IconOverride?,
+        iconStyle: IconStyle = IconStyle.System(),
+        textColor: ToneColor = ToneColor.WHITE,
+        customTextColor: Int? = null
+    ): Bitmap {
+        val canvasPx = 216
+        val bitmap = Bitmap.createBitmap(canvasPx, canvasPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Contrast-aware adaptive icon background so HyperOS never wraps a white glyph in a white plate.
+        val isLightForeground = customTextColor?.let { toneForColorArgb(it) == ToneColor.WHITE }
+            ?: (textColor == ToneColor.WHITE)
+        val bgColor = if (isLightForeground) Color.rgb(30, 32, 38) else Color.rgb(242, 243, 247)
+        canvas.drawColor(bgColor)
+
+        val fg = renderActionButtonIcon(
+            context = context,
+            mode = mode,
+            actionIconOverride = actionIconOverride,
+            size = WidgetSize.XXL,
+            iconStyle = iconStyle,
+            textColor = textColor,
+            customTextColor = customTextColor
+        )
+        // Adaptive icon safe zone is ~66/108 (~61%); draw at 46% for balanced visual breathing room.
+        val drawSize = (canvasPx * 0.46f).roundToInt()
+        val offset = (canvasPx - drawSize) / 2
+        val dest = RectF(
+            offset.toFloat(),
+            offset.toFloat(),
+            (offset + drawSize).toFloat(),
+            (offset + drawSize).toFloat()
+        )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(fg, null, dest, paint)
+        return bitmap
+    }
+
+    fun renderActionButtonIcon(
+        context: Context,
+        mode: ActionButtonMode,
+        actionIconOverride: IconOverride?,
+        size: WidgetSize,
+        iconStyle: IconStyle = IconStyle.System(),
+        textColor: ToneColor = ToneColor.WHITE,
+        customTextColor: Int? = null
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        val targetPx = (size.iconSizeDp * density * 0.78f).roundToInt().coerceIn(32, 192)
+        val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val customColorKey = customTextColor?.toUInt()?.toString(16) ?: ""
+        val styleKey = when (iconStyle) {
+            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:$customColorKey:${if (isNight) "D" else "L"}"
+            is IconStyle.IconPack -> if (iconStyle.tintToTextColor) {
+                "${iconStyle.cacheKey}:${textColor.name}:$customColorKey"
+            } else {
+                iconStyle.cacheKey
+            }
+            is IconStyle.System -> "${iconStyle.cacheKey}:${textColor.name}:$customColorKey"
+            else -> iconStyle.cacheKey
+        }
+        val effectiveOverride = actionIconOverride?.takeIf {
+            iconStyle is IconStyle.IconPack && it.packPackage == iconStyle.packageName
+        }
+        val overrideKey = effectiveOverride?.cacheKey ?: ""
+        val cacheKey = "$styleKey|$overrideKey|action:${mode.name}@$targetPx"
+
+        return synchronized(baseIconCache) {
+            baseIconCache.get(cacheKey)
+        } ?: renderBaseActionButtonIcon(
+            context = context,
+            mode = mode,
+            actionIconOverride = effectiveOverride,
+            sizePx = targetPx,
+            densityDpi = densityDpi,
+            iconStyle = iconStyle,
+            textColor = textColor,
+            customTextColor = customTextColor,
+            isNight = isNight
+        ).also { rendered ->
+            synchronized(baseIconCache) {
+                baseIconCache.put(cacheKey, rendered)
+            }
+        }
+    }
+
+    private fun renderBaseActionButtonIcon(
+        context: Context,
+        mode: ActionButtonMode,
+        actionIconOverride: IconOverride?,
+        sizePx: Int,
+        densityDpi: Int,
+        iconStyle: IconStyle,
+        textColor: ToneColor,
+        customTextColor: Int?,
+        isNight: Boolean
+    ): Bitmap {
+        if (iconStyle is IconStyle.IconPack) {
+            // 1. Same-pack manual override wins over pack auto-detection
+            if (actionIconOverride != null && actionIconOverride.packPackage == iconStyle.packageName) {
+                val d = IconPackRepository.loadDrawableByName(
+                    context,
+                    actionIconOverride.packPackage,
+                    actionIconOverride.drawableName,
+                    densityDpi
+                )
+                if (d != null) {
+                    return tintIfNeeded(drawDrawableToBitmap(d, sizePx), iconStyle.tintToTextColor, textColor, customTextColor)
+                }
+            }
+
+            // 2. Pack's auto-detected search/apps icon
+            val packIcon = IconPackRepository.loadDefaultActionDrawable(
+                context = context,
+                packPackage = iconStyle.packageName,
+                mode = mode,
+                densityDpi = densityDpi
+            )
+            if (packIcon != null) {
+                return tintIfNeeded(drawDrawableToBitmap(packIcon, sizePx), iconStyle.tintToTextColor, textColor, customTextColor)
+            }
+        }
+
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val (fgColor, bgColor, shape) = when (iconStyle) {
+            is IconStyle.Monochrome -> {
+                val (fg, bg) = resolveMonochromeColors(context, iconStyle.tint, textColor, customTextColor, isNight)
+                Triple(fg, bg, iconStyle.shape)
+            }
+            else -> {
+                val fg = customTextColor ?: if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
+                Triple(fg, Color.TRANSPARENT, IconShape.GLYPH_ONLY)
+            }
+        }
+
+        if (shape != IconShape.GLYPH_ONLY) {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+            val inset = sizePx * 0.02f
+            val bounds = RectF(inset, inset, sizePx - inset, sizePx - inset)
+            canvas.drawPath(buildShapePath(shape, bounds), bgPaint)
+        }
+
+        val vectorRes = when (mode) {
+            ActionButtonMode.SEARCH -> R.drawable.ic_action_search
+            ActionButtonMode.APPS, ActionButtonMode.NONE -> R.drawable.ic_action_apps
+        }
+        val vector = runCatching {
+            context.resources.getDrawable(vectorRes, context.theme)?.mutate()
+        }.getOrNull()
+        if (vector != null) {
+            vector.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
+            val glyphScale = if (shape == IconShape.GLYPH_ONLY) 0.88f else 0.54f
             val glyphSize = (sizePx * glyphScale).roundToInt()
             val offset = (sizePx - glyphSize) / 2
             vector.setBounds(offset, offset, offset + glyphSize, offset + glyphSize)

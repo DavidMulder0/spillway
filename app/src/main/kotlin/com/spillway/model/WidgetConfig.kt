@@ -345,6 +345,15 @@ data class IconOverride(val packPackage: String, val drawableName: String) {
 }
 
 @Serializable
+enum class TempDuration(val displayLabel: String, val durationMs: Long) {
+    ONE_DAY("1 day", 1L * 24L * 60L * 60L * 1000L),
+    THREE_DAYS("3 days", 3L * 24L * 60L * 60L * 1000L),
+    ONE_WEEK("1 week", 7L * 24L * 60L * 60L * 1000L),
+    TWO_WEEKS("2 weeks", 14L * 24L * 60L * 60L * 1000L),
+    ONE_MONTH("1 month", 30L * 24L * 60L * 60L * 1000L)
+}
+
+@Serializable
 data class AppEntry(
     val packageName: String,
     val activityName: String,
@@ -354,10 +363,34 @@ data class AppEntry(
     /** User-chosen title shown in the widget; null uses the app's own label. */
     val customLabel: String? = null,
     /** Max notification lines shown for this app (0..10). */
-    val maxNotifications: Int = 3
+    val maxNotifications: Int = 3,
+    /** Optional epoch ms when a temporarily-added app expires; null means permanent. */
+    val expiresAtEpochMs: Long? = null
 ) {
     val displayLabel: String
         get() = customLabel?.takeIf { it.isNotBlank() } ?: cachedLabel
+
+    fun isExpiredAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMs != null && nowMs >= expiresAtEpochMs
+
+    fun isActiveAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        !isExpiredAt(nowMs)
+
+    fun isTemporaryAt(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtEpochMs != null && nowMs < expiresAtEpochMs
+
+    fun formatRemainingLabel(nowMs: Long = System.currentTimeMillis()): String? {
+        val exp = expiresAtEpochMs ?: return null
+        val remainingMs = exp - nowMs
+        if (remainingMs <= 0L) return null
+        val hours = remainingMs / (60L * 60L * 1000L)
+        val days = remainingMs / (24L * 60L * 60L * 1000L)
+        return when {
+            days >= 1L -> "${days}d left"
+            hours >= 1L -> "${hours}h left"
+            else -> "<1h left"
+        }
+    }
 
     /** Fingerprint of row-affecting per-app settings; used in stableIds. */
     val rowSig: String
@@ -416,6 +449,17 @@ data class AppGroup(
 
     fun isVisibleOn(condition: NetworkCondition): Boolean =
         !hasNetworkFilter || condition in visibleOnNetworks
+
+    companion object {
+        const val TEMPORARY_GROUP_NAME = "Temporary"
+    }
+}
+
+@Serializable
+enum class ActionButtonMode(val displayLabel: String) {
+    NONE("None"),
+    SEARCH("Search"),
+    APPS("Apps")
 }
 
 @Serializable
@@ -437,6 +481,8 @@ data class WidgetConfig(
     val alignment: WidgetAlignment = WidgetAlignment.LEFT,
     val appLabelVisibility: AppLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS,
     val badgeTapAction: BadgeTapAction = BadgeTapAction.OPEN_OVERLAY,
+    val actionButtonMode: ActionButtonMode = ActionButtonMode.NONE,
+    val actionButtonIconOverride: IconOverride? = null,
     val smartDisplayNotifications: Boolean = true,
     val font: WidgetFont = WidgetFont.DEFAULT,
     val iconStyle: IconStyle = IconStyle.System(),

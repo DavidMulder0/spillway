@@ -37,6 +37,7 @@ class WidgetActionActivity : Activity() {
             ACTION_OPEN_NOTIFICATION -> openNotificationOrFallback(intent)
             ACTION_OPEN_FOLDER -> openFolderPopup(intent)
             ACTION_OPEN_APP_POPUP -> openAppPopup(intent)
+            ACTION_OPEN_APP_LIST -> openAppListPopup(intent)
             ACTION_REQUEST_PERMISSION -> openNotificationListenerSettings(this)
             ACTION_DISMISS_WHATS_NEW -> {
                 val itemId = intent.getStringExtra(EXTRA_WHATS_NEW_ID) ?: return
@@ -136,6 +137,25 @@ class WidgetActionActivity : Activity() {
         runCatching { startActivity(popupIntent) }
     }
 
+    private fun openAppListPopup(intent: Intent) {
+        val widgetId = intent.getIntExtra(
+            EXTRA_TARGET_WIDGET_ID,
+            intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
+            )
+        )
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val startWithSearch = intent.getBooleanExtra(EXTRA_START_WITH_SEARCH, false)
+
+        val popupIntent = Intent(this, AppListActivity::class.java).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            putExtra(AppListActivity.EXTRA_START_WITH_SEARCH, startWithSearch)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        runCatching { startActivity(popupIntent) }
+    }
+
     private fun launchConfiguredApp(intent: Intent) {
         val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: return
         val activityName = intent.getStringExtra(EXTRA_ACTIVITY_NAME)
@@ -183,6 +203,7 @@ class WidgetActionActivity : Activity() {
         private const val EXTRA_TARGET_WIDGET_ID = "com.spillway.extra.TARGET_WIDGET_ID"
         private const val EXTRA_GROUP_ID = "com.spillway.extra.GROUP_ID"
         private const val EXTRA_APP_UNIQUE_KEY = "com.spillway.extra.APP_UNIQUE_KEY"
+        private const val EXTRA_START_WITH_SEARCH = "com.spillway.extra.START_WITH_SEARCH"
         private const val EXTRA_WHATS_NEW_ID = "com.spillway.extra.WHATS_NEW_ID"
         private const val EXTRA_INITIAL_TAB = "com.spillway.extra.INITIAL_TAB"
 
@@ -191,6 +212,7 @@ class WidgetActionActivity : Activity() {
         private const val ACTION_OPEN_NOTIFICATION = "OPEN_NOTIFICATION"
         private const val ACTION_OPEN_FOLDER = "OPEN_FOLDER"
         private const val ACTION_OPEN_APP_POPUP = "OPEN_APP_POPUP"
+        private const val ACTION_OPEN_APP_LIST = "OPEN_APP_LIST"
         private const val ACTION_REQUEST_PERMISSION = "REQUEST_PERMISSION"
         private const val ACTION_EDIT_WIDGET = "EDIT_WIDGET"
         private const val ACTION_DISMISS_WHATS_NEW = "DISMISS_WHATS_NEW"
@@ -367,6 +389,17 @@ class WidgetActionActivity : Activity() {
                 putExtra(EXTRA_TARGET_WIDGET_ID, appWidgetId)
                 putExtra(EXTRA_GROUP_ID, groupId)
             }
+
+        fun openAppListIntent(
+            context: Context,
+            appWidgetId: Int,
+            startWithSearch: Boolean
+        ): Intent = Intent(context, WidgetActionActivity::class.java).apply {
+            putExtra(EXTRA_ACTION_TYPE, ACTION_OPEN_APP_LIST)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            putExtra(EXTRA_TARGET_WIDGET_ID, appWidgetId)
+            putExtra(EXTRA_START_WITH_SEARCH, startWithSearch)
+        }
 
         fun fillInRequestPermission(): Intent =
             Intent().apply {

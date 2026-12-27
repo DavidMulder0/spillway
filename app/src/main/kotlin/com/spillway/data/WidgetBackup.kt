@@ -11,7 +11,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 data class WidgetBackup(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val exportedAtEpochMs: Long = 0L,
-    val widgets: List<WidgetConfig> = emptyList()
+    val widgets: List<WidgetConfig> = emptyList(),
+    val hiddenApps: HiddenAppsState? = null
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -27,12 +28,14 @@ object WidgetBackupCodec {
 
     fun encode(
         widgets: List<WidgetConfig>,
-        exportedAtEpochMs: Long = System.currentTimeMillis()
+        exportedAtEpochMs: Long = System.currentTimeMillis(),
+        hiddenApps: HiddenAppsState? = null
     ): String {
         val backup = WidgetBackup(
             schemaVersion = WidgetBackup.CURRENT_SCHEMA_VERSION,
             exportedAtEpochMs = exportedAtEpochMs,
-            widgets = widgets
+            widgets = widgets,
+            hiddenApps = hiddenApps
         )
         return json.encodeToString(backup)
     }

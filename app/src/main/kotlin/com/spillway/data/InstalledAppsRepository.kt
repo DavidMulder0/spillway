@@ -2,6 +2,7 @@ package com.spillway.data
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.graphics.drawable.Drawable
@@ -19,12 +20,17 @@ import java.util.concurrent.ConcurrentHashMap
 data class InstalledAppInfo(
     val entry: AppEntry,
     val userHandle: UserHandle,
-    val isSecondaryProfile: Boolean
+    val isSecondaryProfile: Boolean,
+    val category: Int = ApplicationInfo.CATEGORY_UNDEFINED,
+    val isSuspended: Boolean = false
 )
 
 object InstalledAppsRepository {
 
     private val labelCache = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var cachedLaunchableApps: List<InstalledAppInfo>? = null
 
     fun evictPackage(packageName: String) {
         val prefix = "$packageName/"
@@ -34,10 +40,12 @@ object InstalledAppsRepository {
                 iter.remove()
             }
         }
+        cachedLaunchableApps = null
     }
 
     fun clearLabelCache() {
         labelCache.clear()
+        cachedLaunchableApps = null
     }
 
     private val collator: Collator
@@ -45,8 +53,14 @@ object InstalledAppsRepository {
             strength = Collator.PRIMARY
         }
 
-    suspend fun loadLaunchableApps(context: Context): List<InstalledAppInfo> =
-        withContext(Dispatchers.IO) {
+    suspend fun loadLaunchableApps(
+        context: Context,
+        forceRefresh: Boolean = false
+    ): List<InstalledAppInfo> {
+        if (!forceRefresh) {
+            cachedLaunchableApps?.let { return it }
+        }
+        return withContext(Dispatchers.IO) {
             val appContext = context.applicationContext
             val launcherApps = appContext.getSystemService(LauncherApps::class.java)
             val userManager = appContext.getSystemService(UserManager::class.java)
@@ -72,22 +86,28 @@ object InstalledAppsRepository {
                         userSerialNumber = serial,
                         cachedLabel = rawLabel
                     )
+                    val appFlags = info.applicationInfo?.flags ?: 0
                     results += InstalledAppInfo(
                         entry = entry,
                         userHandle = profile,
-                        isSecondaryProfile = isSecondary
+                        isSecondaryProfile = isSecondary,
+                        category = info.applicationInfo?.category ?: ApplicationInfo.CATEGORY_UNDEFINED,
+                        isSuspended = (appFlags and ApplicationInfo.FLAG_SUSPENDED) != 0
                     )
                 }
             }
 
             val nameCollator = collator
-            results
+            val sorted = results
                 .distinctBy { it.entry.uniqueKey }
                 .sortedWith { a, b ->
                     val cmp = nameCollator.compare(a.entry.cachedLabel, b.entry.cachedLabel)
                     if (cmp != 0) cmp else a.entry.uniqueKey.compareTo(b.entry.uniqueKey)
                 }
+            cachedLaunchableApps = sorted
+            sorted
         }
+    }
 
     fun sortEntriesAlphabetically(entries: List<AppEntry>): List<AppEntry> {
         val nameCollator = collator
