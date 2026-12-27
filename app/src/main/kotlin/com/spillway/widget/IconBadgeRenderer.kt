@@ -19,6 +19,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import com.spillway.R
+import com.spillway.data.IconAliasStore
 import com.spillway.data.IconPackFilter
 import com.spillway.data.IconPackRepository
 import com.spillway.data.InstalledAppsRepository
@@ -27,6 +28,7 @@ import com.spillway.model.IconOverride
 import com.spillway.model.IconShape
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
+import com.spillway.model.SystemIconShape
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetSize
 import kotlin.math.abs
@@ -72,8 +74,10 @@ object IconBadgeRenderer {
         size: WidgetSize = WidgetSize.XS,
         totalNotificationCount: Int = 0,
         visibleNotificationCount: Int = totalNotificationCount,
-        iconStyle: IconStyle = IconStyle.System,
-        textColor: ToneColor = ToneColor.WHITE
+        iconStyle: IconStyle = IconStyle.System(),
+        textColor: ToneColor = ToneColor.WHITE,
+        customTextColor: Int? = null,
+        ignoreOverride: Boolean = false
     ): Bitmap {
         val density = context.resources.displayMetrics.density
         val densityDpi = context.resources.displayMetrics.densityDpi
@@ -81,11 +85,25 @@ object IconBadgeRenderer {
         val sizePx = (size.iconSizeDp * density).roundToInt().coerceIn(28, 192)
         val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        val customColorKey = customTextColor?.toUInt()?.toString(16) ?: ""
         val styleKey = when (iconStyle) {
-            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:${if (isNight) "D" else "L"}"
+            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:$customColorKey:${if (isNight) "D" else "L"}"
+            is IconStyle.IconPack -> if (iconStyle.tintToTextColor) {
+                "${iconStyle.cacheKey}:${textColor.name}:$customColorKey"
+            } else {
+                iconStyle.cacheKey
+            }
+            is IconStyle.System -> if (iconStyle.shape != SystemIconShape.DEFAULT) {
+                "${iconStyle.cacheKey}:${if (isNight) "D" else "L"}"
+            } else {
+                iconStyle.cacheKey
+            }
             else -> iconStyle.cacheKey
         }
-        val cacheKey = "${entry.iconOverride?.cacheKey ?: styleKey}|${entry.uniqueKey}@$sizePx"
+        val effectiveOverride = if (ignoreOverride || iconStyle !is IconStyle.IconPack) null else entry.iconOverride
+        val aliasVer = if (iconStyle is IconStyle.IconPack && !ignoreOverride) IconAliasStore.version() else 0L
+        val overrideKey = effectiveOverride?.cacheKey ?: "noovr"
+        val cacheKey = "$styleKey|$overrideKey|av$aliasVer|${entry.uniqueKey}@$sizePx"
 
         val baseBitmap = synchronized(baseIconCache) {
             baseIconCache.get(cacheKey)
@@ -96,7 +114,9 @@ object IconBadgeRenderer {
             densityDpi = densityDpi,
             iconStyle = iconStyle,
             textColor = textColor,
-            isNight = isNight
+            customTextColor = customTextColor,
+            isNight = isNight,
+            ignoreOverride = ignoreOverride
         ).also { rendered ->
             synchronized(baseIconCache) {
                 baseIconCache.put(cacheKey, rendered)
@@ -124,30 +144,41 @@ object IconBadgeRenderer {
         size: WidgetSize = WidgetSize.XS,
         totalNotificationCount: Int = 0,
         visibleNotificationCount: Int = totalNotificationCount,
-        iconStyle: IconStyle = IconStyle.System,
-        textColor: ToneColor = ToneColor.WHITE
+        iconStyle: IconStyle = IconStyle.System(),
+        textColor: ToneColor = ToneColor.WHITE,
+        customTextColor: Int? = null,
+        ignoreOverride: Boolean = false
     ): Bitmap {
         val density = context.resources.displayMetrics.density
         val densityDpi = context.resources.displayMetrics.densityDpi
         val sizePx = (size.iconSizeDp * density).roundToInt().coerceIn(28, 192)
         val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        val customColorKey = customTextColor?.toUInt()?.toString(16) ?: ""
         val styleKey = when (iconStyle) {
-            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:${if (isNight) "D" else "L"}"
-            is IconStyle.System -> "${iconStyle.cacheKey}:${textColor.name}"
+            is IconStyle.Monochrome -> "${iconStyle.cacheKey}:${textColor.name}:$customColorKey:${if (isNight) "D" else "L"}"
+            is IconStyle.IconPack -> if (iconStyle.tintToTextColor) {
+                "${iconStyle.cacheKey}:${textColor.name}:$customColorKey"
+            } else {
+                iconStyle.cacheKey
+            }
+            is IconStyle.System -> "${iconStyle.cacheKey}:${textColor.name}:$customColorKey"
             else -> iconStyle.cacheKey
         }
-        val cacheKey = "${folderIconOverride?.cacheKey ?: styleKey}|folder:$groupId@$sizePx"
+        val effectiveOverride = if (ignoreOverride || iconStyle !is IconStyle.IconPack) null else folderIconOverride
+        val overrideKey = effectiveOverride?.cacheKey ?: "noovr"
+        val cacheKey = "$styleKey|$overrideKey|folder:$groupId@$sizePx"
 
         val baseBitmap = synchronized(baseIconCache) {
             baseIconCache.get(cacheKey)
         } ?: renderBaseFolderIcon(
             context = context,
-            folderIconOverride = folderIconOverride,
+            folderIconOverride = effectiveOverride,
             sizePx = sizePx,
             densityDpi = densityDpi,
             iconStyle = iconStyle,
             textColor = textColor,
+            customTextColor = customTextColor,
             isNight = isNight
         ).also { rendered ->
             synchronized(baseIconCache) {
@@ -170,23 +201,31 @@ object IconBadgeRenderer {
         densityDpi: Int,
         iconStyle: IconStyle,
         textColor: ToneColor,
+        customTextColor: Int?,
         isNight: Boolean
     ): Bitmap {
-        folderIconOverride?.let { ovr ->
-            val d = IconPackRepository.loadDrawableByName(context, ovr.packPackage, ovr.drawableName, densityDpi)
-            if (d != null) {
-                return drawDrawableToBitmap(d, sizePx)
-            }
-        }
-
         if (iconStyle is IconStyle.IconPack) {
+            // 1. Same-pack override always wins over pack auto-detection
+            if (folderIconOverride != null && folderIconOverride.packPackage == iconStyle.packageName) {
+                val d = IconPackRepository.loadDrawableByName(
+                    context,
+                    folderIconOverride.packPackage,
+                    folderIconOverride.drawableName,
+                    densityDpi
+                )
+                if (d != null) {
+                    return tintIfNeeded(drawDrawableToBitmap(d, sizePx), iconStyle.tintToTextColor, textColor, customTextColor)
+                }
+            }
+
+            // 2. Pack's auto-detected folder icon
             val packFolder = IconPackRepository.loadDefaultFolderDrawable(
                 context = context,
                 packPackage = iconStyle.packageName,
                 densityDpi = densityDpi
             )
             if (packFolder != null) {
-                return drawDrawableToBitmap(packFolder, sizePx)
+                return tintIfNeeded(drawDrawableToBitmap(packFolder, sizePx), iconStyle.tintToTextColor, textColor, customTextColor)
             }
         }
 
@@ -195,11 +234,11 @@ object IconBadgeRenderer {
 
         val (fgColor, bgColor, shape) = when (iconStyle) {
             is IconStyle.Monochrome -> {
-                val (fg, bg) = resolveMonochromeColors(context, iconStyle.tint, textColor, isNight)
+                val (fg, bg) = resolveMonochromeColors(context, iconStyle.tint, textColor, customTextColor, isNight)
                 Triple(fg, bg, iconStyle.shape)
             }
             else -> {
-                val fg = if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
+                val fg = customTextColor ?: if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
                 Triple(fg, Color.TRANSPARENT, IconShape.GLYPH_ONLY)
             }
         }
@@ -233,6 +272,18 @@ object IconBadgeRenderer {
         return bitmap
     }
 
+    private fun tintIfNeeded(
+        raw: Bitmap,
+        tintToTextColor: Boolean,
+        textColor: ToneColor,
+        customTextColor: Int?
+    ): Bitmap {
+        if (!tintToTextColor) return raw
+        val targetColor = customTextColor
+            ?: if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
+        return applySmartHueShift(raw, targetColor)
+    }
+
     private fun renderBaseIcon(
         context: Context,
         entry: AppEntry,
@@ -240,22 +291,37 @@ object IconBadgeRenderer {
         densityDpi: Int,
         iconStyle: IconStyle,
         textColor: ToneColor,
-        isNight: Boolean
+        customTextColor: Int?,
+        isNight: Boolean,
+        ignoreOverride: Boolean = false
     ): Bitmap {
-        entry.iconOverride?.let { ovr ->
-            val d = IconPackRepository.loadDrawableByName(context, ovr.packPackage, ovr.drawableName, densityDpi)
-            if (d != null) {
-                return drawOrFallback(applyProfileBadgeIfNeeded(context, entry, d), entry, sizePx)
-            }
-        }
         return when (iconStyle) {
-            is IconStyle.System, is IconStyle.None -> renderSystemIcon(context, entry, sizePx, densityDpi)
+            is IconStyle.System -> renderSystemIcon(
+                context = context,
+                entry = entry,
+                shape = iconStyle.shape,
+                isNight = isNight,
+                sizePx = sizePx,
+                densityDpi = densityDpi
+            )
+            is IconStyle.None -> renderSystemIcon(
+                context = context,
+                entry = entry,
+                shape = SystemIconShape.DEFAULT,
+                isNight = isNight,
+                sizePx = sizePx,
+                densityDpi = densityDpi
+            )
             is IconStyle.IconPack -> renderIconPackIcon(
                 context = context,
                 entry = entry,
                 packPackage = iconStyle.packageName,
+                tintToTextColor = iconStyle.tintToTextColor,
+                textColor = textColor,
+                customTextColor = customTextColor,
                 sizePx = sizePx,
-                densityDpi = densityDpi
+                densityDpi = densityDpi,
+                ignoreOverride = ignoreOverride
             )
             is IconStyle.Monochrome -> renderMonochromeIcon(
                 context = context,
@@ -263,6 +329,7 @@ object IconBadgeRenderer {
                 tint = iconStyle.tint,
                 shape = iconStyle.shape,
                 textColor = textColor,
+                customTextColor = customTextColor,
                 isNight = isNight,
                 sizePx = sizePx,
                 densityDpi = densityDpi
@@ -273,6 +340,8 @@ object IconBadgeRenderer {
     private fun renderSystemIcon(
         context: Context,
         entry: AppEntry,
+        shape: SystemIconShape,
+        isNight: Boolean,
         sizePx: Int,
         densityDpi: Int
     ): Bitmap {
@@ -281,40 +350,233 @@ object IconBadgeRenderer {
             entry = entry,
             densityDpi = densityDpi
         )
-        return drawOrFallback(drawable, entry, sizePx)
+        if (shape == SystemIconShape.DEFAULT || drawable == null) {
+            return drawOrFallback(drawable, entry, sizePx)
+        }
+
+        val targetShape = when (shape) {
+            SystemIconShape.CIRCLE -> IconShape.CIRCLE
+            SystemIconShape.SQUIRCLE -> IconShape.SQUIRCLE
+            SystemIconShape.ROUNDED_SQUARE -> IconShape.ROUNDED_SQUARE
+            SystemIconShape.TEARDROP -> IconShape.TEARDROP
+            SystemIconShape.HEXAGON -> IconShape.HEXAGON
+            SystemIconShape.TRIANGLE -> IconShape.TRIANGLE
+            SystemIconShape.CLOUD -> IconShape.CLOUD
+            SystemIconShape.DEFAULT -> IconShape.GLYPH_ONLY
+        }
+
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val inset = sizePx * 0.02f
+        val bounds = RectF(inset, inset, sizePx - inset, sizePx - inset)
+        val clipPath = buildShapePath(targetShape, bounds)
+
+        val adaptive = drawable as? AdaptiveIconDrawable
+        if (adaptive != null) {
+            canvas.save()
+            canvas.clipPath(clipPath)
+            // AdaptiveIconDrawable layers are 108dp with a 72dp safe viewport (1.5x scale).
+            val bgLayerSize = (sizePx * 1.44f).roundToInt()
+            val bgOffset = (sizePx - bgLayerSize) / 2
+            adaptive.background?.let { bg ->
+                bg.setBounds(bgOffset, bgOffset, bgOffset + bgLayerSize, bgOffset + bgLayerSize)
+                bg.draw(canvas)
+            }
+            adaptive.foreground?.let { fg ->
+                // For a right-pointing triangle, scale the foreground down slightly and nudge
+                // it left toward the triangle's visual center so it stays clear of the edges.
+                val isTriangle = targetShape == IconShape.TRIANGLE
+                val fgScale = if (isTriangle) 0.80f else 1.44f
+                val fgLayerSize = (sizePx * fgScale).roundToInt()
+                val fgOffsetX = (sizePx - fgLayerSize) / 2 - if (isTriangle) (sizePx * 0.14f).roundToInt() else 0
+                val fgOffsetY = (sizePx - fgLayerSize) / 2
+                fg.setBounds(fgOffsetX, fgOffsetY, fgOffsetX + fgLayerSize, fgOffsetY + fgLayerSize)
+                fg.draw(canvas)
+            }
+            canvas.restore()
+        } else {
+            // Non-adaptive legacy icon: place centered inside a neutral shaped container
+            // so all icons maintain a uniform silhouette.
+            val containerColor = if (isNight) {
+                Color.rgb(42, 46, 54)
+            } else {
+                Color.rgb(240, 242, 246)
+            }
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = containerColor }
+            canvas.drawPath(clipPath, bgPaint)
+
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val isTriangle = targetShape == IconShape.TRIANGLE
+            val iconScale = if (isTriangle) 0.44f else 0.68f
+            val iconSize = (sizePx * iconScale).roundToInt()
+            val offsetX = (sizePx - iconSize) / 2 - if (isTriangle) (sizePx * 0.14f).roundToInt() else 0
+            val offsetY = (sizePx - iconSize) / 2
+            drawable.setBounds(offsetX, offsetY, offsetX + iconSize, offsetY + iconSize)
+            drawable.draw(canvas)
+            canvas.restore()
+        }
+
+        return bitmap
     }
 
     private fun renderIconPackIcon(
         context: Context,
         entry: AppEntry,
         packPackage: String,
+        tintToTextColor: Boolean,
+        textColor: ToneColor,
+        customTextColor: Int?,
         sizePx: Int,
-        densityDpi: Int
+        densityDpi: Int,
+        ignoreOverride: Boolean = false
     ): Bitmap {
-        val themedDrawable = IconPackRepository.loadDrawableForApp(
-            context = context,
-            packPackage = packPackage,
-            entry = entry,
-            densityDpi = densityDpi
-        )
-        if (themedDrawable != null) {
-            val badged = applyProfileBadgeIfNeeded(context, entry, themedDrawable)
-            return drawOrFallback(badged, entry, sizePx)
+        val rawBitmap = run {
+            val ovr = if (ignoreOverride) null else entry.iconOverride
+
+            // 1. Same-pack override always wins over that pack's appfilter.xml
+            if (ovr != null && ovr.packPackage == packPackage) {
+                val d = IconPackRepository.loadDrawableByName(context, ovr.packPackage, ovr.drawableName, densityDpi)
+                if (d != null) {
+                    return@run drawOrFallback(applyProfileBadgeIfNeeded(context, entry, d), entry, sizePx)
+                }
+            }
+
+            // 2. Active pack's appfilter.xml match
+            val themedDrawable = IconPackRepository.loadDrawableForApp(
+                context = context,
+                packPackage = packPackage,
+                entry = entry,
+                densityDpi = densityDpi
+            )
+            if (themedDrawable != null) {
+                val badged = applyProfileBadgeIfNeeded(context, entry, themedDrawable)
+                return@run drawOrFallback(badged, entry, sizePx)
+            }
+
+            if (!ignoreOverride) {
+                // 3. Auto-match fallback inside the active pack using saved drawable names
+                val candidates = buildList {
+                    if (ovr != null) add(ovr.drawableName)
+                    addAll(IconAliasStore(context).getRecordedDrawables(IconAliasStore.appKey(entry.packageName)))
+                }
+                val aliasDrawable = IconPackRepository.loadBestMatchingDrawable(
+                    context = context,
+                    packPackage = packPackage,
+                    candidateNames = candidates,
+                    densityDpi = densityDpi
+                )
+                if (aliasDrawable != null) {
+                    val badged = applyProfileBadgeIfNeeded(context, entry, aliasDrawable)
+                    return@run drawOrFallback(badged, entry, sizePx)
+                }
+            }
+
+            // Unthemed app fallback: apply pack mask (iconback / iconmask / iconupon) when available
+            val filter = IconPackRepository.getPackFilter(context, packPackage)
+            val systemDrawable = InstalledAppsRepository.loadBadgedIconDrawable(
+                context = context,
+                entry = entry,
+                densityDpi = densityDpi
+            )
+            if (systemDrawable != null && filter != null && filter.hasMaskingAssets) {
+                val masked = applyIconPackMask(context, packPackage, entry, filter, systemDrawable, sizePx, densityDpi)
+                if (masked != null) return@run masked
+            }
+
+            drawOrFallback(systemDrawable, entry, sizePx)
         }
 
-        // Unthemed app fallback: apply pack mask (iconback / iconmask / iconupon) when available
-        val filter = IconPackRepository.getPackFilter(context, packPackage)
-        val systemDrawable = InstalledAppsRepository.loadBadgedIconDrawable(
-            context = context,
-            entry = entry,
-            densityDpi = densityDpi
-        )
-        if (systemDrawable != null && filter != null && filter.hasMaskingAssets) {
-            val masked = applyIconPackMask(context, packPackage, entry, filter, systemDrawable, sizePx, densityDpi)
-            if (masked != null) return masked
+        if (!tintToTextColor) return rawBitmap
+        val targetColor = customTextColor
+            ?: if (textColor == ToneColor.WHITE) Color.WHITE else Color.rgb(17, 17, 17)
+        return applySmartHueShift(rawBitmap, targetColor)
+    }
+
+    /**
+     * Shifts an icon bitmap toward [targetColor] in a luminance- and saturation-aware way:
+     * - Low-saturation (grayscale / black & white) pixels are cleanly colorized toward
+     *   [targetColor] while keeping alpha and internal shading contrast.
+     * - Full-color pixels keep their identity while shifting hue along the shortest circular
+     *   arc toward [targetColor]'s hue (when chromatic), or subtly nudging brightness/saturation
+     *   when [targetColor] is pure white/black.
+     */
+    private fun applySmartHueShift(source: Bitmap, targetColor: Int): Bitmap {
+        val width = source.width
+        val height = source.height
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+
+        val targetHsv = FloatArray(3)
+        Color.colorToHSV(targetColor, targetHsv)
+        val targetHue = targetHsv[0]
+        val targetSat = targetHsv[1]
+        val targetVal = targetHsv[2]
+        val targetIsChromatic = targetSat > 0.08f
+        val targetR = Color.red(targetColor)
+        val targetG = Color.green(targetColor)
+        val targetB = Color.blue(targetColor)
+
+        val hsv = FloatArray(3)
+        for (i in pixels.indices) {
+            val px = pixels[i]
+            val a = (px ushr 24) and 0xFF
+            if (a == 0) continue
+
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            Color.RGBToHSV(r, g, b, hsv)
+            val s = hsv[1]
+            val v = hsv[2]
+
+            // 1.0 for pure grayscale pixels, smoothly fading to 0.0 by saturation >= 0.45.
+            val grayWeight = (1f - (s / 0.45f)).coerceIn(0f, 1f)
+
+            val outR: Int
+            val outG: Int
+            val outB: Int
+            if (targetIsChromatic) {
+                // Chromatic target: shift hue along shortest arc on [0, 360)
+                val hueDelta = shortestHueDelta(hsv[0], targetHue)
+                val shiftedHue = (hsv[0] + hueDelta * 0.6f + 360f) % 360f
+                val shiftedSat = (s + (targetSat - s) * 0.35f).coerceIn(0f, 1f)
+                val shiftedColor = Color.HSVToColor(a, floatArrayOf(shiftedHue, shiftedSat, v))
+
+                // Colorize grayscale pixels directly toward target while keeping shading contrast
+                val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                val toneMix = 0.25f + 0.75f * lum
+                val grayR = (targetR * toneMix).roundToInt().coerceIn(0, 255)
+                val grayG = (targetG * toneMix).roundToInt().coerceIn(0, 255)
+                val grayB = (targetB * toneMix).roundToInt().coerceIn(0, 255)
+
+                outR = (Color.red(shiftedColor) * (1f - grayWeight) + grayR * grayWeight).roundToInt().coerceIn(0, 255)
+                outG = (Color.green(shiftedColor) * (1f - grayWeight) + grayG * grayWeight).roundToInt().coerceIn(0, 255)
+                outB = (Color.blue(shiftedColor) * (1f - grayWeight) + grayB * grayWeight).roundToInt().coerceIn(0, 255)
+            } else {
+                // Achromatic target (white or black text):
+                // Lift grayscale icons toward white or darken them toward black; gently tone colors.
+                val strength = 0.82f * grayWeight + 0.18f
+                val toneTarget = if (targetVal >= 0.5f) 255f else 0f
+                outR = (r + (toneTarget - r) * strength).roundToInt().coerceIn(0, 255)
+                outG = (g + (toneTarget - g) * strength).roundToInt().coerceIn(0, 255)
+                outB = (b + (toneTarget - b) * strength).roundToInt().coerceIn(0, 255)
+            }
+
+            pixels[i] = (a shl 24) or (outR shl 16) or (outG shl 8) or outB
         }
 
-        return drawOrFallback(systemDrawable, entry, sizePx)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, width, 0, 0, width, height)
+        if (out !== source) source.recycle()
+        return out
+    }
+
+    private fun shortestHueDelta(fromHue: Float, toHue: Float): Float {
+        var delta = (toHue - fromHue) % 360f
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        return delta
     }
 
     private fun applyIconPackMask(
@@ -397,11 +659,12 @@ object IconBadgeRenderer {
         tint: MonochromeTint,
         shape: IconShape,
         textColor: ToneColor,
+        customTextColor: Int?,
         isNight: Boolean,
         sizePx: Int,
         densityDpi: Int
     ): Bitmap {
-        val (fgColor, bgColor) = resolveMonochromeColors(context, tint, textColor, isNight)
+        val (fgColor, bgColor) = resolveMonochromeColors(context, tint, textColor, customTextColor, isNight)
         val baseDrawable = InstalledAppsRepository.loadBadgedIconDrawable(
             context = context,
             entry = entry,
@@ -437,10 +700,15 @@ object IconBadgeRenderer {
         if (monochromeLayer != null) {
             val mutated = monochromeLayer.mutate()
             mutated.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
-            val glyphScale = if (shape == IconShape.GLYPH_ONLY) 1.05f else 0.92f
+            val glyphScale = when {
+                shape == IconShape.GLYPH_ONLY -> 1.05f
+                shape == IconShape.TRIANGLE -> 0.58f
+                else -> 0.92f
+            }
             val glyphSize = (sizePx * glyphScale).roundToInt()
-            val offset = (sizePx - glyphSize) / 2
-            mutated.setBounds(offset, offset, offset + glyphSize, offset + glyphSize)
+            val offsetX = (sizePx - glyphSize) / 2 - if (shape == IconShape.TRIANGLE) (sizePx * 0.14f).roundToInt() else 0
+            val offsetY = (sizePx - glyphSize) / 2
+            mutated.setBounds(offsetX, offsetY, offsetX + glyphSize, offsetY + glyphSize)
             mutated.draw(canvas)
         } else {
             // Auto-theming fallback for apps without a native monochrome layer:
@@ -505,11 +773,20 @@ object IconBadgeRenderer {
         context: Context,
         tint: MonochromeTint,
         textColor: ToneColor,
+        customTextColor: Int?,
         isNight: Boolean
     ): Pair<Int, Int> {
         return when (tint) {
             MonochromeTint.MATCH_TEXT -> {
-                if (textColor == ToneColor.WHITE) {
+                if (customTextColor != null) {
+                    val bg = Color.argb(
+                        56,
+                        Color.red(customTextColor),
+                        Color.green(customTextColor),
+                        Color.blue(customTextColor)
+                    )
+                    customTextColor to bg
+                } else if (textColor == ToneColor.WHITE) {
                     Color.WHITE to Color.argb(56, 255, 255, 255)
                 } else {
                     Color.BLACK to Color.argb(46, 0, 0, 0)
@@ -553,11 +830,94 @@ object IconBadgeRenderer {
                 path.addRoundRect(bounds, r, r, Path.Direction.CW)
             }
 
+            IconShape.TEARDROP -> {
+                val rBig = bounds.width() * 0.50f
+                val rTip = bounds.width() * 0.14f
+                val radii = floatArrayOf(
+                    rBig, rBig, // top-left
+                    rBig, rBig, // top-right
+                    rTip, rTip, // bottom-right
+                    rBig, rBig  // bottom-left
+                )
+                path.addRoundRect(bounds, radii, Path.Direction.CW)
+            }
+
+            IconShape.HEXAGON -> {
+                val cx = bounds.centerX()
+                val cy = bounds.centerY()
+                val radius = bounds.width() * 0.49f
+                val points = Array(6) { i ->
+                    val angle = Math.toRadians((60 * i - 90).toDouble())
+                    Pair(
+                        cx + (radius * kotlin.math.cos(angle)).toFloat(),
+                        cy + (radius * kotlin.math.sin(angle)).toFloat()
+                    )
+                }
+                addRoundedPolygon(path, points, cornerRatio = 0.22f)
+            }
+
+            IconShape.TRIANGLE -> {
+                val cy = bounds.centerY()
+                val left = bounds.left + bounds.width() * 0.04f
+                val right = bounds.right - bounds.width() * 0.02f
+                val top = bounds.top + bounds.height() * 0.02f
+                val bottom = bounds.bottom - bounds.height() * 0.02f
+                val points = arrayOf(
+                    Pair(left, top),
+                    Pair(right, cy),
+                    Pair(left, bottom)
+                )
+                addRoundedPolygon(path, points, cornerRatio = 0.24f)
+            }
+
+            IconShape.CLOUD -> {
+                val cx = bounds.centerX()
+                val cy = bounds.centerY()
+                val baseRadius = bounds.width() * 0.44f
+                val lobeAmp = bounds.width() * 0.048f
+                val lobes = 9
+                val steps = 108
+                for (i in 0 until steps) {
+                    val angle = (2.0 * Math.PI * i) / steps
+                    val r = baseRadius + lobeAmp * kotlin.math.abs(kotlin.math.sin(lobes * angle * 0.5)).toFloat()
+                    val x = cx + (r * kotlin.math.cos(angle)).toFloat()
+                    val y = cy + (r * kotlin.math.sin(angle)).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+            }
+
             IconShape.GLYPH_ONLY -> {
                 path.addRect(bounds, Path.Direction.CW)
             }
         }
         return path
+    }
+
+    private fun addRoundedPolygon(
+        path: Path,
+        points: Array<Pair<Float, Float>>,
+        cornerRatio: Float
+    ) {
+        val count = points.size
+        for (i in 0 until count) {
+            val prev = points[(i - 1 + count) % count]
+            val curr = points[i]
+            val next = points[(i + 1) % count]
+
+            val startX = curr.first + (prev.first - curr.first) * cornerRatio
+            val startY = curr.second + (prev.second - curr.second) * cornerRatio
+            val endX = curr.first + (next.first - curr.first) * cornerRatio
+            val endY = curr.second + (next.second - curr.second) * cornerRatio
+
+            if (i == 0) {
+                path.moveTo(startX, startY)
+            } else {
+                path.lineTo(startX, startY)
+            }
+            path.quadTo(curr.first, curr.second, endX, endY)
+        }
+        path.close()
     }
 
     private fun applyProfileBadgeIfNeeded(

@@ -10,6 +10,22 @@
     android:paddingEnd="8dp"
     android:paddingBottom="4dp">
 
+    <FrameLayout
+        android:id="@+id/status_dismiss_btn"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="4dp"
+        android:visibility="gone">
+        <ImageView
+            android:id="@+id/status_dismiss_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/widget_whats_new_dismiss"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close_subtle_dark" />
+    </FrameLayout>
+
     <TextView
         android:id="@+id/status_label"
         style="@style/WidgetNotif.BlackNoShadow"

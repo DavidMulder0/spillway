@@ -128,4 +128,25 @@ class NotificationRepositoryTest {
         )
         assertEquals(setOf(mailKey), NotificationRepository.updateSnapshot(mailRemoved, emptyMap(), nowMs = 1_400L))
     }
+
+    @Test
+    fun `removeNotificationsOptimistically clears batch and tombstones against stale sync`() {
+        val chatKey = PackageProfileKey("com.example.chat", 0L)
+        val n1 = FilteredNotification("c1", "Alice", "One", postTime = 3_000L, autoCancel = true)
+        val n2 = FilteredNotification("c2", "Bob", "Two", postTime = 2_000L, autoCancel = true)
+        val n3 = FilteredNotification("c3", "Cara", "Three", postTime = 1_000L, autoCancel = true)
+        val initial = mapOf(chatKey to AppNotificationSummary(listOf(n1, n2, n3)))
+        NotificationRepository.updateSnapshot(initial, emptyMap(), nowMs = 1_000L)
+
+        assertTrue(NotificationRepository.removeNotificationsOptimistically(listOf("c1", "c2"), nowMs = 1_100L))
+        val remaining = NotificationRepository.summaries.value[chatKey]?.allNotifications?.map { it.sbnKey }
+        assertEquals(listOf("c3"), remaining)
+
+        // Stale sync within tombstone window must not resurrect c1/c2
+        NotificationRepository.updateSnapshot(initial, emptyMap(), nowMs = 1_500L)
+        assertEquals(
+            listOf("c3"),
+            NotificationRepository.summaries.value[chatKey]?.allNotifications?.map { it.sbnKey }
+        )
+    }
 }

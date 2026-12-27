@@ -2,6 +2,60 @@ package com.spillway.model
 
 import kotlinx.serialization.Serializable
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Serializable
+data class HslColor(
+    val hue: Float = 0f,
+    val saturation: Float = 0f,
+    val lightness: Float = 1f
+) {
+    fun toArgb(): Int {
+        val h = ((hue % 360f) + 360f) % 360f
+        val s = saturation.coerceIn(0f, 1f)
+        val l = lightness.coerceIn(0f, 1f)
+        val c = (1f - abs(2f * l - 1f)) * s
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (r1, g1, b1) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((r1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((g1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    companion object {
+        fun fromArgb(argb: Int): HslColor {
+            val r = ((argb shr 16) and 0xFF) / 255f
+            val g = ((argb shr 8) and 0xFF) / 255f
+            val b = (argb and 0xFF) / 255f
+            val max = maxOf(r, g, b)
+            val min = minOf(r, g, b)
+            val delta = max - min
+            val l = (max + min) / 2f
+            val s = if (delta == 0f) 0f else delta / (1f - abs(2f * l - 1f))
+            val h = when {
+                delta == 0f -> 0f
+                max == r -> 60f * (((g - b) / delta) % 6f)
+                max == g -> 60f * (((b - r) / delta) + 2f)
+                else -> 60f * (((r - g) / delta) + 4f)
+            }.let { if (it < 0f) it + 360f else it }
+            return HslColor(
+                hue = h,
+                saturation = s.coerceIn(0f, 1f),
+                lightness = l.coerceIn(0f, 1f)
+            )
+        }
+    }
+}
 
 @Serializable
 enum class ToneColor {
@@ -10,10 +64,83 @@ enum class ToneColor {
 }
 
 @Serializable
+enum class WidgetFont(
+    val displayLabel: String,
+    val resKey: String,
+    val isBundled: Boolean,
+    val isMultiWeight: Boolean
+) {
+    DEFAULT(displayLabel = "Default", resKey = "default", isBundled = false, isMultiWeight = true),
+    SERIF(displayLabel = "Serif", resKey = "serif", isBundled = false, isMultiWeight = true),
+    MONOSPACE(displayLabel = "Monospace", resKey = "monospace", isBundled = false, isMultiWeight = true),
+    SANS_CONDENSED(displayLabel = "Sans Condensed", resKey = "sans_condensed", isBundled = false, isMultiWeight = true),
+    SANS_LIGHT(displayLabel = "Sans Light", resKey = "sans_light", isBundled = false, isMultiWeight = true),
+    SYNE(displayLabel = "Syne", resKey = "syne", isBundled = true, isMultiWeight = true),
+    SYNE_MONO(displayLabel = "Syne Mono", resKey = "syne_mono", isBundled = true, isMultiWeight = false),
+    SYNE_TACTILE(displayLabel = "Syne Tactile", resKey = "syne_tactile", isBundled = true, isMultiWeight = false),
+    INTER(displayLabel = "Inter", resKey = "inter", isBundled = true, isMultiWeight = true),
+    VT323(displayLabel = "VT323", resKey = "vt323", isBundled = true, isMultiWeight = false),
+    CORMORANT_SC(displayLabel = "Cormorant SC", resKey = "cormorant_sc", isBundled = true, isMultiWeight = true),
+    FRAUNCES(displayLabel = "Fraunces", resKey = "fraunces", isBundled = true, isMultiWeight = true),
+    FREDOKA(displayLabel = "Fredoka", resKey = "fredoka", isBundled = true, isMultiWeight = true);
+
+    companion object {
+        val systemEntries: List<WidgetFont> = entries.filter { !it.isBundled }
+        val bundledEntries: List<WidgetFont> = entries.filter { it.isBundled }
+    }
+}
+
+/**
+ * Derives light/dark tone from an ARGB color's luminance.
+ * Bright colors -> [ToneColor.WHITE] (black drop shadow & dark bg).
+ * Dark colors -> [ToneColor.BLACK] (white drop shadow & light bg).
+ */
+fun toneForColorArgb(argb: Int): ToneColor {
+    val r = ((argb shr 16) and 0xFF) / 255.0
+    val g = ((argb shr 8) and 0xFF) / 255.0
+    val b = (argb and 0xFF) / 255.0
+    val luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return if (luminance >= 0.5) ToneColor.WHITE else ToneColor.BLACK
+}
+
+@Serializable
 enum class WidgetBackground(val displayLabel: String) {
     TRANSPARENT("None"),
     TRANSLUCENT("Translucent"),
     OPAQUE("Opaque")
+}
+
+@Serializable
+data class WidgetPadding(
+    val leftDp: Int = DEFAULT_HORIZONTAL_DP,
+    val topDp: Int = DEFAULT_VERTICAL_DP,
+    val rightDp: Int = DEFAULT_HORIZONTAL_DP,
+    val bottomDp: Int = DEFAULT_VERTICAL_DP
+) {
+    fun normalized(): WidgetPadding = copy(
+        leftDp = leftDp.coerceIn(MIN_DP, MAX_DP),
+        topDp = topDp.coerceIn(MIN_DP, MAX_DP),
+        rightDp = rightDp.coerceIn(MIN_DP, MAX_DP),
+        bottomDp = bottomDp.coerceIn(MIN_DP, MAX_DP)
+    )
+
+    val signature: String
+        get() = "${leftDp}_${topDp}_${rightDp}_${bottomDp}"
+
+    fun displaySummary(): String = when {
+        leftDp == 0 && topDp == 0 && rightDp == 0 && bottomDp == 0 -> "No padding"
+        leftDp == topDp && topDp == rightDp && rightDp == bottomDp -> "Even spacing"
+        leftDp == rightDp && topDp == bottomDp -> "Horizontal & vertical"
+        else -> "Custom edges"
+    }
+
+    companion object {
+        const val MIN_DP = 0
+        const val MAX_DP = 48
+        const val DEFAULT_HORIZONTAL_DP = 10
+        const val DEFAULT_VERTICAL_DP = 4
+        val DEFAULT = WidgetPadding()
+    }
 }
 
 @Serializable
@@ -29,9 +156,28 @@ enum class AppLabelVisibility(val displayLabel: String) {
 }
 
 @Serializable
+enum class BadgeTapAction(val displayLabel: String) {
+    OPEN_APP("Open app"),
+    OPEN_APP_AND_CLEAR("Open & clear"),
+    OPEN_OVERLAY("Show overlay")
+}
+
+@Serializable
 enum class MonochromeTint(val displayLabel: String) {
     MATCH_TEXT("Match text"),
     MATERIAL_YOU("Material You")
+}
+
+@Serializable
+enum class SystemIconShape(val displayLabel: String) {
+    DEFAULT("Default"),
+    CIRCLE("Circle"),
+    SQUIRCLE("Squircle"),
+    ROUNDED_SQUARE("Rounded"),
+    TEARDROP("Teardrop"),
+    HEXAGON("Hexagon"),
+    TRIANGLE("Triangle"),
+    CLOUD("Cloud")
 }
 
 @Serializable
@@ -39,7 +185,11 @@ enum class IconShape(val displayLabel: String) {
     GLYPH_ONLY("Glyph"),
     CIRCLE("Circle"),
     SQUIRCLE("Squircle"),
-    ROUNDED_SQUARE("Rounded")
+    ROUNDED_SQUARE("Rounded"),
+    TEARDROP("Teardrop"),
+    HEXAGON("Hexagon"),
+    TRIANGLE("Triangle"),
+    CLOUD("Cloud")
 }
 
 @Serializable
@@ -47,14 +197,20 @@ sealed interface IconStyle {
     val cacheKey: String
 
     @Serializable
-    data object System : IconStyle {
-        override val cacheKey: String = "system"
+    data class System(
+        val shape: SystemIconShape = SystemIconShape.DEFAULT
+    ) : IconStyle {
+        override val cacheKey: String
+            get() = if (shape == SystemIconShape.DEFAULT) "system" else "system:${shape.name}"
     }
 
     @Serializable
-    data class IconPack(val packageName: String) : IconStyle {
+    data class IconPack(
+        val packageName: String,
+        val tintToTextColor: Boolean = false
+    ) : IconStyle {
         override val cacheKey: String
-            get() = "pack:$packageName"
+            get() = if (tintToTextColor) "pack:$packageName:tint" else "pack:$packageName"
     }
 
     @Serializable
@@ -266,16 +422,67 @@ data class AppGroup(
 data class WidgetConfig(
     val appWidgetId: Int,
     val textColor: ToneColor = ToneColor.WHITE,
+    /** Optional HSL custom text color. When null, uses [textColor] (WHITE or BLACK). */
+    val customTextColor: HslColor? = null,
+    /** Optional per-element HSL color override for tinted icons. When null, inherits base color. */
+    val iconColorOverride: HslColor? = null,
+    /** Optional per-element HSL color override for notification titles & app labels. When null, inherits base color. */
+    val titleColorOverride: HslColor? = null,
+    /** Optional per-element HSL color override for notification body text. When null, inherits base color. */
+    val notifTextColorOverride: HslColor? = null,
     val dropShadow: Boolean = true,
     val background: WidgetBackground = WidgetBackground.TRANSPARENT,
     val size: WidgetSize = WidgetSize.M,
+    val padding: WidgetPadding = WidgetPadding.DEFAULT,
     val alignment: WidgetAlignment = WidgetAlignment.LEFT,
     val appLabelVisibility: AppLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS,
-    val iconStyle: IconStyle = IconStyle.System,
+    val badgeTapAction: BadgeTapAction = BadgeTapAction.OPEN_OVERLAY,
+    val smartDisplayNotifications: Boolean = true,
+    val font: WidgetFont = WidgetFont.DEFAULT,
+    val iconStyle: IconStyle = IconStyle.System(),
     val groups: List<AppGroup> = emptyList(),
     /** When true, renders hardcoded demo notifications with real device/icon-pack icons. */
     val isDemo: Boolean = false
 ) {
+    /** Optional ARGB representation of [customTextColor]. */
+    val customTextColorArgb: Int?
+        get() = customTextColor?.toArgb()
+
+    /** Effective ARGB base text color int (custom when set, otherwise WHITE or #111111 for BLACK). */
+    val effectiveTextColorArgb: Int
+        get() = customTextColorArgb ?: if (textColor == ToneColor.WHITE) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
+
+    /** Optional ARGB representation of [iconColorOverride]. */
+    val iconColorOverrideArgb: Int?
+        get() = iconColorOverride?.toArgb()
+
+    /** Optional ARGB representation of [titleColorOverride]. */
+    val titleColorOverrideArgb: Int?
+        get() = titleColorOverride?.toArgb()
+
+    /** Optional ARGB representation of [notifTextColorOverride]. */
+    val notifTextColorOverrideArgb: Int?
+        get() = notifTextColorOverride?.toArgb()
+
+    /** Effective ARGB color used for tinted icons (override when set, otherwise base color). */
+    val effectiveIconColorArgb: Int
+        get() = iconColorOverrideArgb ?: effectiveTextColorArgb
+
+    /** Effective ARGB color used for notification bold titles and app labels. */
+    val effectiveTitleColorArgb: Int
+        get() = titleColorOverrideArgb ?: effectiveTextColorArgb
+
+    /** Effective ARGB color used for notification body text. */
+    val effectiveNotifTextColorArgb: Int
+        get() = notifTextColorOverrideArgb ?: effectiveTextColorArgb
+
+    /**
+     * Effective light/dark polarity derived from the base color ([effectiveTextColorArgb]).
+     * Drives dynamic drop-shadow contrast and translucent/opaque background polarity.
+     */
+    val effectiveTone: ToneColor
+        get() = customTextColorArgb?.let(::toneForColorArgb) ?: textColor
+
     val totalAppCount: Int
         get() = groups.sumOf { it.apps.size }
 

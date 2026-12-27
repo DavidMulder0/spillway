@@ -3,6 +3,7 @@ package com.spillway.data
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
 import com.spillway.model.GroupDisplayMode
+import com.spillway.model.HslColor
 import com.spillway.model.IconOverride
 import com.spillway.model.AppLabelVisibility
 import com.spillway.model.IconShape
@@ -13,6 +14,8 @@ import com.spillway.model.ToneColor
 import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
+import com.spillway.model.WidgetFont
+import com.spillway.model.WidgetPadding
 import com.spillway.model.WidgetSize
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -38,8 +41,10 @@ class WidgetConfigStoreTest {
                 dropShadow = false,
                 background = WidgetBackground.TRANSLUCENT,
                 size = WidgetSize.XL,
+                padding = WidgetPadding(leftDp = 2, topDp = 0, rightDp = 16, bottomDp = 12),
                 alignment = WidgetAlignment.RIGHT,
                 appLabelVisibility = AppLabelVisibility.NEVER,
+                font = WidgetFont.FRAUNCES,
                 iconStyle = IconStyle.IconPack("com.example.iconpack"),
                 groups = listOf(
                     AppGroup(
@@ -56,6 +61,7 @@ class WidgetConfigStoreTest {
             val cfg202 = WidgetConfig(
                 appWidgetId = 202,
                 textColor = ToneColor.WHITE,
+                customTextColor = HslColor(hue = 256f, saturation = 0.34f, lightness = 0.48f),
                 dropShadow = true,
                 background = WidgetBackground.OPAQUE,
                 size = WidgetSize.XXS,
@@ -83,9 +89,11 @@ class WidgetConfigStoreTest {
             assertTrue(legacy.dropShadow)
             assertEquals(WidgetBackground.TRANSPARENT, legacy.background)
             assertEquals(WidgetSize.M, legacy.size)
+            assertEquals(WidgetPadding.DEFAULT, legacy.padding)
             assertEquals(WidgetAlignment.LEFT, legacy.alignment)
             assertEquals(AppLabelVisibility.NO_NOTIFICATIONS, legacy.appLabelVisibility)
-            assertEquals(IconStyle.System, legacy.iconStyle)
+            assertEquals(WidgetFont.DEFAULT, legacy.font)
+            assertEquals(IconStyle.System(), legacy.iconStyle)
             assertTrue(legacy.groups.single().visibleOnNetworks.isEmpty())
 
             store.delete(101)

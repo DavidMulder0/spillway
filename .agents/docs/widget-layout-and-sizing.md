@@ -63,7 +63,17 @@ Within any single widget instance, its `(textColor, shadowColor)` pair is consta
 
 ---
 
-## 5. `RemoteCollectionItems` `stableId` Rule
+## 5. Custom & System Fonts (`WidgetFont`)
+
+Android `RemoteViews` has no runtime `setTypeface()` or `setFontFamily()` setter, and launcher processes such as Xiaomi HyperOS (`com.miui.home`) ignore cross-process XML `android:fontFamily="@font/..."` references. Spillway uses a hybrid strategy across **5 system fonts** (`Default`, `Serif`, `Monospace`, `Sans Condensed`, `Sans Light`) and **8 bundled Google Fonts** (`Syne`, `Syne Mono`, `Syne Tactile`, `Inter`, `VT323`, `Cormorant SC`, `Fraunces`, `Fredoka`):
+- **System fonts (`!isBundled`)**: Rendered natively as `TextView` via `generateWidgetFontLayouts` (`app/build/generated/res/widgetFonts/`) and R8-safe `WidgetFontLayouts`.
+- **Bundled Google Fonts (`isBundled`)**: Rasterized inside Spillway's own process by `TextBitmapRenderer` (`StaticLayout` + `TextPaint` + `LruCache`) into tight `ARGB_8888` bitmaps inside the 6 `widget_item_{app,notif,status}_bitmap[_right].xml` layouts, preserving real bold/regular spans, drop shadows, custom colors, and `ellipsize="end"` truncation on every launcher.
+- **Bundled TTFs & `<font-family>` XMLs**: Committed in `app/src/main/res/font/` (with OFL licenses in `docs/font-licenses/`) so builds and F-Droid remain 100% offline. Refresh via `./gradlew fetchFonts`.
+- **`COLLECTION_VIEW_TYPE_COUNT = 4` unchanged**: Each widget instance uses a single font at a time.
+
+---
+
+## 6. `RemoteCollectionItems` `stableId` Rule
 
 Android's `RemoteCollectionItemsAdapter` and OEM launchers (including Xiaomi `com.miui.home`) aggressively cache child views keyed by `itemId` when `setHasStableIds(true)` is enabled.
 - **Unchanged rows** must produce the same 64-bit positive `stableId` so scroll offset stays anchored.

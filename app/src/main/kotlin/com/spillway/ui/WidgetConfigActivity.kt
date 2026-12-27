@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.spillway.data.InstalledAppsRepository
 import com.spillway.data.WidgetConfigStore
+import com.spillway.model.WhatsNewCatalog
 import com.spillway.model.WidgetConfig
 import com.spillway.notification.NotificationRepository
 import com.spillway.notification.SpillwayNotificationService
@@ -44,6 +45,11 @@ import com.spillway.widget.WidgetRenderer
 
 class WidgetConfigActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_INITIAL_TAB = "com.spillway.extra.CONFIG_INITIAL_TAB"
+        const val EXTRA_WHATS_NEW_ID = "com.spillway.extra.WHATS_NEW_ID"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -52,6 +58,9 @@ class WidgetConfigActivity : ComponentActivity() {
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        val initialTab = intent?.getIntExtra(EXTRA_INITIAL_TAB, 0) ?: 0
+        val initialWhatsNew = intent?.getStringExtra(EXTRA_WHATS_NEW_ID)
+            ?.let(WhatsNewCatalog::findById)
 
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             finish()
@@ -78,10 +87,12 @@ class WidgetConfigActivity : ComponentActivity() {
                 var selectedSourceConfig by remember { mutableStateOf<WidgetConfig?>(null) }
                 var restoreRevision by remember { mutableIntStateOf(0) }
                 var showRestoreDialog by remember { mutableStateOf(false) }
+                var activeWhatsNew by remember { mutableStateOf(initialWhatsNew) }
 
                 key(restoreRevision) {
                     WidgetEditorScreen(
                         initialConfig = editorConfig,
+                        initialTab = initialTab,
                         title = "Configure Widget",
                         topBanner = if (orphanedConfigs.isNotEmpty()) {
                             {
@@ -110,6 +121,19 @@ class WidgetConfigActivity : ComponentActivity() {
                             )
                             setResult(RESULT_OK, okResult)
                             finish()
+                        }
+                    )
+                }
+
+                activeWhatsNew?.let { item ->
+                    AlertDialog(
+                        onDismissRequest = { activeWhatsNew = null },
+                        title = { Text(item.title) },
+                        text = { Text(item.details) },
+                        confirmButton = {
+                            TextButton(onClick = { activeWhatsNew = null }) {
+                                Text("Got it")
+                            }
                         }
                     )
                 }

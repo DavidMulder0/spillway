@@ -7,10 +7,12 @@ import com.spillway.model.IconOverride
 import com.spillway.model.IconStyle
 import com.spillway.model.NetworkCondition
 import com.spillway.model.PackageProfileKey
+import com.spillway.model.WhatsNewItem
 import com.spillway.model.WidgetConfig
 import com.spillway.model.WidgetSize
 import com.spillway.notification.AppNotificationSummary
 import com.spillway.notification.FilteredNotification
+import com.spillway.notification.SmartNotificationFormatter
 import kotlin.math.floor
 
 data class FolderNotificationItem(
@@ -26,6 +28,12 @@ sealed interface WidgetRow {
     data class EmptyConfigRow(
         override val stableId: Long,
         val appWidgetId: Int
+    ) : WidgetRow
+
+    data class WhatsNewRow(
+        override val stableId: Long,
+        val appWidgetId: Int,
+        val item: WhatsNewItem
     ) : WidgetRow
 
     data class StandardAppRow(
@@ -83,14 +91,14 @@ object WidgetRowBuilder {
      */
     fun computeIconsPerRow(
         minWidthDp: Int,
-        size: WidgetSize = WidgetSize.XS
+        size: WidgetSize = WidgetSize.XS,
+        horizontalPaddingDp: Float = size.rowHorizontalPaddingDp * 2f
     ): Int {
         val effectiveWidth = (if (minWidthDp > 0) minWidthDp else DEFAULT_WIDGET_MIN_WIDTH_DP).toFloat()
-        val outerPadding = size.rowHorizontalPaddingDp * 2f
         val firstSlot = size.iconSlotDp
         val stride = size.iconSlotDp + size.collapsedGapDp
 
-        val contentWidth = (effectiveWidth - outerPadding).coerceAtLeast(firstSlot)
+        val contentWidth = (effectiveWidth - horizontalPaddingDp).coerceAtLeast(firstSlot)
         val extraSlots = floor((contentWidth - firstSlot) / stride).toInt().coerceAtLeast(0)
         return (1 + extraSlots).coerceIn(1, MAX_COLLAPSED_SLOTS_PER_ROW)
     }
@@ -100,14 +108,27 @@ object WidgetRowBuilder {
         notifications: Map<PackageProfileKey, AppNotificationSummary>,
         hasNotificationAccess: Boolean,
         minWidthDp: Int,
-        networkCondition: NetworkCondition = NetworkCondition.WIFI
+        networkCondition: NetworkCondition = NetworkCondition.WIFI,
+        whatsNew: WhatsNewItem? = null
     ): List<WidgetRow> {
         val rows = ArrayList<WidgetRow>()
-        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
+        val padding = config.padding.normalized()
+        val customColorSig = colorSignature(config)
+        val iconColorSig = config.iconColorOverrideArgb?.toUInt()?.toString(16) ?: "none"
+        val widthSig = if (config.font.isBundled) ":w$minWidthDp" else ""
+        val styleKey = "${config.size.name}:p${padding.signature}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.badgeTapAction.name}:${config.smartDisplayNotifications}:${config.textColor.name}:$customColorSig:${config.dropShadow}:${config.background.name}:${config.font.name}$widthSig:${config.iconStyle.cacheKey}"
 
         if (!hasNotificationAccess) {
             rows += WidgetRow.PermissionWarningRow(
                 stableId = stableHash64("status:perm_warning:$styleKey")
+            )
+        }
+
+        if (whatsNew != null) {
+            rows += WidgetRow.WhatsNewRow(
+                stableId = stableHash64("status:whats_new:${config.appWidgetId}:${whatsNew.id}:$styleKey"),
+                appWidgetId = config.appWidgetId,
+                item = whatsNew
             )
         }
 
@@ -119,7 +140,11 @@ object WidgetRowBuilder {
             return rows
         }
 
-        val iconsPerRow = computeIconsPerRow(minWidthDp, config.size)
+        val iconsPerRow = computeIconsPerRow(
+            minWidthDp = minWidthDp,
+            size = config.size,
+            horizontalPaddingDp = (padding.leftDp + padding.rightDp).toFloat()
+        )
 
         for (group in config.groups) {
             if (group.apps.isEmpty()) continue
@@ -127,12 +152,12 @@ object WidgetRowBuilder {
 
             when (group.effectiveDisplayMode) {
                 GroupDisplayMode.APPS -> {
-                    appendIndividualAppRows(rows, group, notifications, styleKey)
+                    appendIndividualAppRows(rows, group, notifications, styleKey, config.smartDisplayNotifications)
                 }
 
                 GroupDisplayMode.ICON_ROW -> {
                     if (config.iconStyle is IconStyle.None) {
-                        appendIndividualAppRows(rows, group, notifications, styleKey)
+                        appendIndividualAppRows(rows, group, notifications, styleKey, config.smartDisplayNotifications)
                         continue
                     }
 
@@ -152,7 +177,9 @@ object WidgetRowBuilder {
 
                     for ((index, app) in notifyingApps) {
                         val summary = notifications.getValue(app.packageProfileKey)
-                        val notifSig = formatNotificationsSignature(summary, app)
+                        val visibleNotifications = app.visibleNotifications(summary)
+                            .formatForDisplay(config.smartDisplayNotifications)
+                        val notifSig = formatNotificationsSignature(visibleNotifications, summary.totalCount)
                         val id = stableHash64(
                             "group:${group.id}:expanded:$index:${app.rowSig}:$styleKey:$notifSig"
                         )
@@ -160,7 +187,7 @@ object WidgetRowBuilder {
                             stableId = id,
                             groupId = group.id,
                             app = app,
-                            notifications = app.visibleNotifications(summary),
+                            notifications = visibleNotifications,
                             totalNotificationCount = summary.totalCount
                         )
                     }
@@ -195,7 +222,7 @@ object WidgetRowBuilder {
                                 if (count > 0) "${app.iconSig}#$count" else app.iconSig
                             }
                             val id = stableHash64(
-                                "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:${config.alignment.name}:${config.textColor.name}:${config.iconStyle.cacheKey}:$appsSig"
+                                "group:${group.id}:collapsed:$chunkIndex:${config.size.name}:p${padding.signature}:${config.alignment.name}:${config.badgeTapAction.name}:${config.textColor.name}:${config.customTextColorArgb?.toUInt()?.toString(16) ?: "none"}:$iconColorSig:${config.iconStyle.cacheKey}:$appsSig"
                             )
                             rows += WidgetRow.CollapsedIconsRow(
                                 stableId = id,
@@ -229,7 +256,12 @@ object WidgetRowBuilder {
                             }.thenBy { it.first }
                         )
                         .take(MAX_FOLDER_NOTIFICATIONS)
-                        .map { (_, app, notif) -> FolderNotificationItem(app = app, notification = notif) }
+                        .map { (_, app, notif) ->
+                            FolderNotificationItem(
+                                app = app,
+                                notification = notif.formatForDisplay(config.smartDisplayNotifications)
+                            )
+                        }
 
                     val folderIconSig = group.folderIconOverride?.cacheKey.orEmpty()
                     if (topFolderNotifications.isEmpty()) {
@@ -276,21 +308,67 @@ object WidgetRowBuilder {
         notifications: Map<PackageProfileKey, AppNotificationSummary>
     ): List<WidgetRow> {
         val rows = ArrayList<WidgetRow>(group.apps.size)
-        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.textColor.name}:${config.dropShadow}:${config.background.name}:${config.iconStyle.cacheKey}"
-        appendIndividualAppRows(rows, group, notifications, styleKey)
+        val customColorSig = colorSignature(config)
+        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.badgeTapAction.name}:${config.smartDisplayNotifications}:${config.textColor.name}:$customColorSig:${config.dropShadow}:${config.background.name}:${config.font.name}:${config.iconStyle.cacheKey}"
+        appendIndividualAppRows(rows, group, notifications, styleKey, config.smartDisplayNotifications)
         return rows
+    }
+
+    /**
+     * Builds a single-app popup row bypassing per-app line caps so tapping a badged icon
+     * with [com.spillway.model.BadgeTapAction.OPEN_OVERLAY] reveals hidden notifications.
+     */
+    fun buildAppPopupRows(
+        config: WidgetConfig,
+        app: AppEntry,
+        notifications: Map<PackageProfileKey, AppNotificationSummary>,
+        maxLines: Int = WidgetRenderer.NOTIF_LINE_IDS.size
+    ): List<WidgetRow> {
+        val customColorSig = colorSignature(config)
+        val styleKey = "${config.size.name}:${config.alignment.name}:${config.appLabelVisibility.name}:${config.badgeTapAction.name}:${config.smartDisplayNotifications}:${config.textColor.name}:$customColorSig:${config.dropShadow}:${config.background.name}:${config.font.name}:${config.iconStyle.cacheKey}"
+        val summary = notifications[app.packageProfileKey]
+        val visible = summary?.topNotifications
+            ?.take(maxLines.coerceAtLeast(0))
+            ?.formatForDisplay(config.smartDisplayNotifications)
+            .orEmpty()
+        return if (summary != null && visible.isNotEmpty()) {
+            val id = stableHash64("app_popup:${app.rowSig}:$styleKey:${summary.totalCount}:${visible.size}")
+            listOf(
+                WidgetRow.NotificationAppRow(
+                    stableId = id,
+                    groupId = "app_popup",
+                    app = app,
+                    notifications = visible,
+                    totalNotificationCount = summary.totalCount
+                )
+            )
+        } else {
+            val totalCount = summary?.totalCount ?: 0
+            val id = stableHash64("app_popup_empty:${app.rowSig}:$styleKey:$totalCount")
+            listOf(
+                WidgetRow.StandardAppRow(
+                    stableId = id,
+                    groupId = "app_popup",
+                    app = app,
+                    totalNotificationCount = totalCount
+                )
+            )
+        }
     }
 
     private fun appendIndividualAppRows(
         rows: MutableList<WidgetRow>,
         group: AppGroup,
         notifications: Map<PackageProfileKey, AppNotificationSummary>,
-        styleKey: String
+        styleKey: String,
+        smartDisplayNotifications: Boolean
     ) {
         for ((index, app) in group.apps.withIndex()) {
             val summary = notifications[app.packageProfileKey]
             if (summary != null && app.visibleNotifications(summary).isNotEmpty()) {
-                val notifSig = formatNotificationsSignature(summary, app)
+                val visibleNotifications = app.visibleNotifications(summary)
+                    .formatForDisplay(smartDisplayNotifications)
+                val notifSig = formatNotificationsSignature(visibleNotifications, summary.totalCount)
                 val id = stableHash64(
                     "group:${group.id}:notif:$index:${app.rowSig}:$styleKey:$notifSig"
                 )
@@ -298,7 +376,7 @@ object WidgetRowBuilder {
                     stableId = id,
                     groupId = group.id,
                     app = app,
-                    notifications = app.visibleNotifications(summary),
+                    notifications = visibleNotifications,
                     totalNotificationCount = summary.totalCount
                 )
             } else {
@@ -333,10 +411,13 @@ object WidgetRowBuilder {
         }
     }
 
-    private fun formatNotificationsSignature(summary: AppNotificationSummary, app: AppEntry): String =
+    private fun formatNotificationsSignature(
+        notifications: List<FilteredNotification>,
+        totalCount: Int
+    ): String =
         buildString {
-            append(summary.totalCount)
-            for (n in app.visibleNotifications(summary)) {
+            append(totalCount)
+            for (n in notifications) {
                 append('|')
                 append(n.sbnKey)
                 append(':')
@@ -345,6 +426,14 @@ object WidgetRowBuilder {
                 append(n.body)
             }
         }
+
+    private fun colorSignature(config: WidgetConfig): String {
+        val base = config.customTextColorArgb?.toUInt()?.toString(16) ?: "none"
+        val icon = config.iconColorOverrideArgb?.toUInt()?.toString(16) ?: "none"
+        val title = config.titleColorOverrideArgb?.toUInt()?.toString(16) ?: "none"
+        val notif = config.notifTextColorOverrideArgb?.toUInt()?.toString(16) ?: "none"
+        return "$base/$icon/$title/$notif"
+    }
 
     /** Deterministic 64-bit FNV-1a hash. */
     internal fun stableHash64(key: String): Long {
@@ -361,3 +450,12 @@ object WidgetRowBuilder {
 /** Notifications to display for this app, honoring its per-app limit (0 hides text lines, keeping the count badge). */
 internal fun AppEntry.visibleNotifications(summary: AppNotificationSummary): List<FilteredNotification> =
     summary.topNotifications.take(maxNotifications.coerceAtLeast(0))
+
+private fun FilteredNotification.formatForDisplay(enabled: Boolean): FilteredNotification {
+    if (!enabled) return this
+    val formattedTitle = SmartNotificationFormatter.formatTitle(title)
+    return if (formattedTitle == title) this else copy(title = formattedTitle)
+}
+
+private fun List<FilteredNotification>.formatForDisplay(enabled: Boolean): List<FilteredNotification> =
+    if (!enabled) this else map { it.formatForDisplay(enabled = true) }

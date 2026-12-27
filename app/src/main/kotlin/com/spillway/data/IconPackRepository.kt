@@ -160,6 +160,85 @@ object IconPackRepository {
     }
 
     /**
+     * Counts how many of [apps] have an explicit themed drawable in [packPackage].
+     */
+    fun countCoveredApps(
+        context: Context,
+        packPackage: String,
+        apps: List<AppEntry>
+    ): Int {
+        if (apps.isEmpty()) return 0
+        val filter = getPackFilter(context, packPackage) ?: return 0
+        return apps.count { app ->
+            filter.resolveDrawableName(
+                packageName = app.packageName,
+                activityName = app.activityName
+            ) != null
+        }
+    }
+
+    /**
+     * Breakdown of how [packPackage] resolves icons for [apps]:
+     * - [coveredByPack]: matched by `appfilter.xml` (or same-pack override)
+     * - [coveredBySavedFallback]: uncovered by `appfilter.xml`, resolved via a matching drawable
+     *   inside [packPackage] from saved override/alias names.
+     */
+    data class PackCoverage(
+        val coveredByPack: Int,
+        val coveredBySavedFallback: Int
+    )
+
+    fun resolvePackCoverage(
+        context: Context,
+        packPackage: String,
+        apps: List<AppEntry>
+    ): PackCoverage {
+        if (apps.isEmpty()) return PackCoverage(0, 0)
+        val filter = getPackFilter(context, packPackage) ?: return PackCoverage(0, 0)
+        val aliasStore = IconAliasStore(context)
+        var byPack = 0
+        var byFallback = 0
+
+        for (app in apps) {
+            val ovr = app.iconOverride
+            if (ovr != null && ovr.packPackage == packPackage) {
+                byPack++
+                continue
+            }
+            if (filter.resolveDrawableName(app.packageName, app.activityName) != null) {
+                byPack++
+                continue
+            }
+            val candidates = buildList {
+                if (ovr != null) add(ovr.drawableName)
+                addAll(aliasStore.getRecordedDrawables(IconAliasStore.appKey(app.packageName)))
+            }
+            val autoMatched = IconAliasStore.findBestDrawableMatch(candidates, filter.allDrawableNames)
+            if (autoMatched != null) {
+                byFallback++
+            }
+        }
+        return PackCoverage(coveredByPack = byPack, coveredBySavedFallback = byFallback)
+    }
+
+    /**
+     * Attempts to load a drawable from [packPackage] matching any candidate name in [candidateNames]
+     * (exact case-insensitive match first, then normalized base name).
+     */
+    fun loadBestMatchingDrawable(
+        context: Context,
+        packPackage: String,
+        candidateNames: List<String>,
+        densityDpi: Int = context.resources.displayMetrics.densityDpi
+    ): Drawable? {
+        if (candidateNames.isEmpty()) return null
+        val filter = getPackFilter(context, packPackage) ?: return null
+        val matched = IconAliasStore.findBestDrawableMatch(candidateNames, filter.allDrawableNames)
+            ?: return null
+        return loadDrawableByName(context, packPackage, matched, densityDpi)
+    }
+
+    /**
      * Returns drawable names likely representing folders (from `drawable.xml` folder categories
      * plus common folder naming conventions) so the folder icon picker can surface them first.
      */

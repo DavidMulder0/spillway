@@ -358,6 +358,11 @@ class SpillwayNotificationService : NotificationListenerService() {
         }
     }
 
+    private fun cancelNotificationsBatch(sbnKeys: Collection<String>) {
+        if (sbnKeys.isEmpty()) return
+        runCatching { cancelNotifications(sbnKeys.toTypedArray()) }
+    }
+
     companion object {
         private const val COALESCE_WINDOW_MS = 40L
         private const val NETWORK_DEBOUNCE_MS = 300L
@@ -377,6 +382,10 @@ class SpillwayNotificationService : NotificationListenerService() {
 
         fun dismissNotificationSafely(sbnKey: String) {
             activeInstance?.cancelMatchingClearableNotifications(sbnKey)
+        }
+
+        fun dismissNotificationsSafely(sbnKeys: Collection<String>) {
+            activeInstance?.cancelNotificationsBatch(sbnKeys)
         }
     }
 }

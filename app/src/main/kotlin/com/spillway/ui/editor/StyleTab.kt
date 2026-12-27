@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -32,10 +29,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -56,40 +54,103 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spillway.data.IconPackInfo
+import com.spillway.data.IconPackRepository
 import com.spillway.model.AppEntry
 import com.spillway.model.AppLabelVisibility
-import com.spillway.model.IconShape
+import com.spillway.model.HslColor
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
+import com.spillway.model.SystemIconShape
 import com.spillway.model.ToneColor
+import com.spillway.model.toneForColorArgb
 import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
+import com.spillway.model.WidgetFont
+import com.spillway.model.WidgetPadding
 import com.spillway.model.WidgetSize
 import com.spillway.ui.components.AppIconImage
+import com.spillway.ui.theme.toComposeFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.round
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StyleTab(
     textColor: ToneColor,
+    customTextColor: HslColor?,
+    iconColorOverride: HslColor?,
+    titleColorOverride: HslColor?,
+    notifTextColorOverride: HslColor?,
     dropShadow: Boolean,
     background: WidgetBackground,
     size: WidgetSize,
+    padding: WidgetPadding,
     alignment: WidgetAlignment,
     appLabelVisibility: AppLabelVisibility,
+    font: WidgetFont,
     iconStyle: IconStyle,
     installedIconPacks: List<IconPackInfo>,
+    configuredApps: List<AppEntry> = emptyList(),
     onTextColorChange: (ToneColor) -> Unit,
+    onCustomTextColorChange: (HslColor?) -> Unit,
+    onIconColorOverrideChange: (HslColor?) -> Unit,
+    onTitleColorOverrideChange: (HslColor?) -> Unit,
+    onNotifTextColorOverrideChange: (HslColor?) -> Unit,
     onDropShadowChange: (Boolean) -> Unit,
     onBackgroundChange: (WidgetBackground) -> Unit,
     onSizeChange: (WidgetSize) -> Unit,
+    onPaddingChange: (WidgetPadding) -> Unit,
     onAlignmentChange: (WidgetAlignment) -> Unit,
-    onAppLabelVisibilityChange: (AppLabelVisibility) -> Unit,
+    onFontChange: (WidgetFont) -> Unit,
     onIconStyleChange: (IconStyle) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val allSizes = remember { WidgetSize.entries }
-    var showIconPackDialog by remember { mutableStateOf(false) }
+    var showFontSheet by remember { mutableStateOf(false) }
+    var showPaddingSheet by remember { mutableStateOf(false) }
+    var showIconStyleSheet by remember { mutableStateOf(false) }
+    var showShapeSheet by remember { mutableStateOf(false) }
+    val spillwayPreviewApp = remember(context) {
+        resolveSpillwayPreviewApp(context)
+    }
+    val uniqueConfiguredApps = remember(configuredApps) {
+        configuredApps.distinctBy { it.uniqueKey }
+    }
+    val previewApps = remember(context, uniqueConfiguredApps) {
+        resolveIconStylePreviewApps(context, uniqueConfiguredApps, maxCount = 5)
+    }
+    val activePackCoverage by produceState<Int?>(
+        initialValue = null,
+        iconStyle,
+        uniqueConfiguredApps
+    ) {
+        if (iconStyle !is IconStyle.IconPack || uniqueConfiguredApps.isEmpty()) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                IconPackRepository.countCoveredApps(
+                    context = context,
+                    packPackage = iconStyle.packageName,
+                    apps = uniqueConfiguredApps
+                )
+            }.getOrNull()
+        }
+    }
+    val customTextColorArgb = customTextColor?.toArgb()
+    val effectiveBaseArgb = customTextColorArgb
+        ?: if (textColor == ToneColor.WHITE) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
+    val effectiveIconColorArgb = iconColorOverride?.toArgb() ?: customTextColorArgb
+    val effectiveTitleColorArgb = titleColorOverride?.toArgb() ?: effectiveBaseArgb
+    val effectiveNotifTextColorArgb = notifTextColorOverride?.toArgb() ?: effectiveBaseArgb
+    val effectiveTone = customTextColorArgb?.let(::toneForColorArgb) ?: textColor
+    val showIconColorOverride = when (iconStyle) {
+        is IconStyle.Monochrome -> iconStyle.tint == MonochromeTint.MATCH_TEXT
+        is IconStyle.IconPack -> iconStyle.tintToTextColor
+        is IconStyle.System, is IconStyle.None -> false
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Pinned live dual-tone wallpaper legibility preview
@@ -101,11 +162,17 @@ internal fun StyleTab(
         ) {
             WidgetLegibilityPreview(
                 textColor = textColor,
+                customTextColor = customTextColorArgb,
+                iconCustomColor = effectiveIconColorArgb,
+                titleColorArgb = effectiveTitleColorArgb,
+                notifTextColorArgb = effectiveNotifTextColorArgb,
                 dropShadow = dropShadow,
                 background = background,
                 size = size,
+                padding = padding,
                 alignment = alignment,
                 appLabelVisibility = appLabelVisibility,
+                font = font,
                 iconStyle = iconStyle
             )
         }
@@ -229,48 +296,233 @@ internal fun StyleTab(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val noIcons = iconStyle is IconStyle.None
-                        Text(
-                            text = "App names",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = if (noIcons) {
-                                "Always shown above notifications when Icons is set to None"
-                            } else {
-                                when (appLabelVisibility) {
-                                    AppLabelVisibility.NO_NOTIFICATIONS ->
-                                        "Show names beside icons when an app has no notifications"
-                                    AppLabelVisibility.NEVER ->
-                                        "Hide app names completely (icons only)"
-                                }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showPaddingSheet = true }
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            AppLabelVisibility.entries.forEach { option ->
-                                FilterChip(
-                                    selected = !noIcons && appLabelVisibility == option,
-                                    enabled = !noIcons,
-                                    onClick = { onAppLabelVisibilityChange(option) },
-                                    label = {
-                                        Text(
-                                            text = option.displayLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Padding",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = padding.normalized().displaySummary(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "Change",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Icons card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                val activePackLabel = if (iconStyle is IconStyle.IconPack) {
+                    installedIconPacks.firstOrNull { it.packageName == iconStyle.packageName }?.label
+                } else {
+                    null
+                }
+                val isPackUnavailable = iconStyle is IconStyle.IconPack && activePackLabel == null
+                val activeTitle = when (iconStyle) {
+                    is IconStyle.System -> "System"
+                    is IconStyle.Monochrome -> "Monochrome"
+                    is IconStyle.IconPack -> activePackLabel ?: "Unavailable pack"
+                    is IconStyle.None -> "None"
+                }
+                val activeSubtitle = when (iconStyle) {
+                    is IconStyle.System -> if (iconStyle.shape == SystemIconShape.DEFAULT) {
+                        "Adaptive colors"
+                    } else {
+                        "Adaptive colors · ${iconStyle.shape.displayLabel}"
+                    }
+                    is IconStyle.Monochrome -> "Themed glyphs · ${iconStyle.tint.displayLabel}"
+                    is IconStyle.IconPack -> when {
+                        isPackUnavailable -> "Falling back to system icons"
+                        uniqueConfiguredApps.isEmpty() -> "Installed icon pack"
+                        activePackCoverage == null -> "Checking coverage…"
+                        else -> "Covers $activePackCoverage/${uniqueConfiguredApps.size} apps"
+                    }
+                    is IconStyle.None -> "Labels only"
+                }
+
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Icons",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showIconStyleSheet = true }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeTitle,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isPackUnavailable) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = activeSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isPackUnavailable) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Change",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
+                            IconStylePreviewStrip(
+                                previewApps = previewApps,
+                                iconStyle = iconStyle,
+                                textColor = textColor,
+                                customTextColor = effectiveIconColorArgb
+                            )
+                        }
+                    }
+
+                    if (iconStyle is IconStyle.System) {
+                        ShapeSelectorRow(
+                            shapeLabel = iconStyle.shape.displayLabel,
+                            previewApp = spillwayPreviewApp,
+                            iconStyle = iconStyle,
+                            textColor = textColor,
+                            customTextColor = effectiveIconColorArgb,
+                            onClick = { showShapeSheet = true }
+                        )
+                    }
+
+                    if (iconStyle is IconStyle.IconPack) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Tint to text color",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Shifts grayscale & colored icons toward text color",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = iconStyle.tintToTextColor,
+                                onCheckedChange = {
+                                    onIconStyleChange(iconStyle.copy(tintToTextColor = it))
+                                }
+                            )
+                        }
+                    }
+
+                    if (iconStyle is IconStyle.Monochrome) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Tint",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MonochromeTint.entries.forEach { tint ->
+                                    FilterChip(
+                                        selected = iconStyle.tint == tint,
+                                        onClick = { onIconStyleChange(iconStyle.copy(tint = tint)) },
+                                        label = { Text(tint.displayLabel) }
+                                    )
+                                }
+                            }
+                        }
+                        ShapeSelectorRow(
+                            shapeLabel = iconStyle.shape.displayLabel,
+                            previewApp = spillwayPreviewApp,
+                            iconStyle = iconStyle,
+                            textColor = textColor,
+                            customTextColor = effectiveIconColorArgb,
+                            onClick = { showShapeSheet = true }
+                        )
                     }
                 }
             }
@@ -292,29 +544,68 @@ internal fun StyleTab(
                         fontWeight = FontWeight.SemiBold
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showFontSheet = true }
                     ) {
-                        Text(
-                            text = "Text Color",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = textColor == ToneColor.WHITE,
-                                onClick = { onTextColorChange(ToneColor.WHITE) },
-                                label = { Text("White") }
-                            )
-                            FilterChip(
-                                selected = textColor == ToneColor.BLACK,
-                                onClick = { onTextColorChange(ToneColor.BLACK) },
-                                label = { Text("Black") }
-                            )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Font",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = font.displayLabel,
+                                    fontFamily = font.toComposeFontFamily(),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "Change",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
+
+                    TextColorSection(
+                        textColor = textColor,
+                        customTextColor = customTextColor,
+                        iconColorOverride = iconColorOverride,
+                        titleColorOverride = titleColorOverride,
+                        notifTextColorOverride = notifTextColorOverride,
+                        showIconColorOverride = showIconColorOverride,
+                        dropShadow = dropShadow,
+                        font = font,
+                        onTextColorChange = onTextColorChange,
+                        onCustomTextColorChange = onCustomTextColorChange,
+                        onIconColorOverrideChange = onIconColorOverrideChange,
+                        onTitleColorOverrideChange = onTitleColorOverrideChange,
+                        onNotifTextColorOverrideChange = onNotifTextColorOverrideChange
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -330,7 +621,7 @@ internal fun StyleTab(
                             Text(
                                 text = when {
                                     !dropShadow -> "Off"
-                                    textColor == ToneColor.WHITE -> "Black shadow"
+                                    effectiveTone == ToneColor.WHITE -> "Black shadow"
                                     else -> "White shadow"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -366,207 +657,171 @@ internal fun StyleTab(
                 }
             }
 
-            // Icons card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "Icons",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = iconStyle is IconStyle.System,
-                            onClick = { onIconStyleChange(IconStyle.System) },
-                            label = { Text("System") }
-                        )
-                        FilterChip(
-                            selected = iconStyle is IconStyle.Monochrome,
-                            onClick = {
-                                if (iconStyle !is IconStyle.Monochrome) {
-                                    onIconStyleChange(IconStyle.Monochrome())
-                                }
-                            },
-                            label = { Text("Monochrome") }
-                        )
-                        FilterChip(
-                            selected = iconStyle is IconStyle.IconPack,
-                            onClick = { showIconPackDialog = true },
-                            label = {
-                                val label = if (iconStyle is IconStyle.IconPack) {
-                                    installedIconPacks
-                                        .firstOrNull { it.packageName == iconStyle.packageName }
-                                        ?.label ?: "Icon Pack"
-                                } else {
-                                    "Icon Pack"
-                                }
-                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        )
-                        FilterChip(
-                            selected = iconStyle is IconStyle.None,
-                            onClick = { onIconStyleChange(IconStyle.None) },
-                            label = { Text("None") }
-                        )
-                    }
-
-                    if (iconStyle is IconStyle.Monochrome) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Tint",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MonochromeTint.entries.forEach { tint ->
-                                    FilterChip(
-                                        selected = iconStyle.tint == tint,
-                                        onClick = { onIconStyleChange(iconStyle.copy(tint = tint)) },
-                                        label = { Text(tint.displayLabel) }
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Shape",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                IconShape.entries.forEach { shape ->
-                                    FilterChip(
-                                        selected = iconStyle.shape == shape,
-                                        onClick = { onIconStyleChange(iconStyle.copy(shape = shape)) },
-                                        label = { Text(shape.displayLabel, fontSize = 12.sp) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (iconStyle is IconStyle.IconPack) {
-                        val activePackLabel = installedIconPacks
-                            .firstOrNull { it.packageName == iconStyle.packageName }?.label
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (activePackLabel != null) {
-                                "Using: $activePackLabel (tap Icon Pack to change)"
-                            } else {
-                                "Pack unavailable (${iconStyle.packageName}) — falling back to system icons"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (activePackLabel != null) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            }
-                        )
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
-    if (showIconPackDialog) {
-        AlertDialog(
-            onDismissRequest = { showIconPackDialog = false },
-            title = { Text("Select Icon Pack") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (installedIconPacks.isEmpty()) {
-                        Text(
-                            text = "No compatible icon packs found. Install an ADW, Nova, or Lawnchair icon pack from the Play Store.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+    if (showFontSheet) {
+        FontPickerSheet(
+            currentFont = font,
+            onSelect = onFontChange,
+            onDismiss = { showFontSheet = false }
+        )
+    }
+
+    if (showPaddingSheet) {
+        PaddingPickerSheet(
+            padding = padding,
+            onChange = onPaddingChange,
+            onDismiss = { showPaddingSheet = false }
+        )
+    }
+
+    if (showIconStyleSheet) {
+        IconStylePickerSheet(
+            currentIconStyle = iconStyle,
+            installedIconPacks = installedIconPacks,
+            previewApps = previewApps,
+            configuredApps = uniqueConfiguredApps,
+            textColor = textColor,
+            customTextColor = effectiveIconColorArgb,
+            onSelect = onIconStyleChange,
+            onDismiss = { showIconStyleSheet = false }
+        )
+    }
+
+    if (showShapeSheet) {
+        when (iconStyle) {
+            is IconStyle.System -> {
+                SystemIconShapePickerSheet(
+                    currentShape = iconStyle.shape,
+                    previewApp = spillwayPreviewApp,
+                    textColor = textColor,
+                    customTextColor = effectiveIconColorArgb,
+                    onSelect = { shape -> onIconStyleChange(iconStyle.copy(shape = shape)) },
+                    onDismiss = { showShapeSheet = false }
+                )
+            }
+            is IconStyle.Monochrome -> {
+                MonochromeIconShapePickerSheet(
+                    currentStyle = iconStyle,
+                    previewApp = spillwayPreviewApp,
+                    textColor = textColor,
+                    customTextColor = effectiveIconColorArgb,
+                    onSelect = { shape -> onIconStyleChange(iconStyle.copy(shape = shape)) },
+                    onDismiss = { showShapeSheet = false }
+                )
+            }
+            else -> {
+                showShapeSheet = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShapeSelectorRow(
+    shapeLabel: String,
+    previewApp: AppEntry?,
+    iconStyle: IconStyle,
+    textColor: ToneColor,
+    customTextColor: Int?,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (previewApp != null) {
+                        AppIconImage(
+                            entry = previewApp,
+                            size = 36.dp,
+                            iconStyle = iconStyle,
+                            textColor = textColor,
+                            customTextColor = customTextColor,
+                            ignoreOverride = true
                         )
-                    } else {
-                        installedIconPacks.forEach { pack ->
-                            val isSelected = iconStyle is IconStyle.IconPack &&
-                                iconStyle.packageName == pack.packageName
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.Transparent
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        onIconStyleChange(IconStyle.IconPack(pack.packageName))
-                                        showIconPackDialog = false
-                                    }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    Text(
-                                        text = pack.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                    Text(
-                                        text = pack.packageName,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showIconPackDialog = false }) {
-                    Text("Close")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Shape",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = shapeLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "Change",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun WidgetLegibilityPreview(
     textColor: ToneColor,
+    customTextColor: Int?,
+    iconCustomColor: Int?,
+    titleColorArgb: Int,
+    notifTextColorArgb: Int,
     dropShadow: Boolean,
     background: WidgetBackground,
     size: WidgetSize,
+    padding: WidgetPadding,
     alignment: WidgetAlignment,
     appLabelVisibility: AppLabelVisibility,
+    font: WidgetFont,
     iconStyle: IconStyle
 ) {
+    val previewFontFamily = font.toComposeFontFamily()
     val isRightAligned = alignment == WidgetAlignment.RIGHT
     val hideIcons = iconStyle is IconStyle.None
     val showAppLabel = hideIcons || appLabelVisibility == AppLabelVisibility.NO_NOTIFICATIONS
     val previewTextAlign = if (isRightAligned) TextAlign.End else TextAlign.Start
-    val fgColor = if (textColor == ToneColor.WHITE) Color.White else Color(0xFF111111)
+    val effectiveTone = customTextColor?.let(::toneForColorArgb) ?: textColor
+    val titleColor = Color(titleColorArgb)
+    val notifTextColor = Color(notifTextColorArgb)
     val previewShadow = if (dropShadow) {
-        val shColor = if (textColor == ToneColor.WHITE) {
+        val shColor = if (effectiveTone == ToneColor.WHITE) {
             Color.Black.copy(alpha = 0.85f)
         } else {
             Color.White.copy(alpha = 0.90f)
@@ -581,12 +836,12 @@ private fun WidgetLegibilityPreview(
     }
     val widgetBgColor = when (background) {
         WidgetBackground.TRANSPARENT -> Color.Transparent
-        WidgetBackground.TRANSLUCENT -> if (textColor == ToneColor.WHITE) {
+        WidgetBackground.TRANSLUCENT -> if (effectiveTone == ToneColor.WHITE) {
             Color(0x99000000)
         } else {
             Color(0x99FFFFFF)
         }
-        WidgetBackground.OPAQUE -> if (textColor == ToneColor.WHITE) {
+        WidgetBackground.OPAQUE -> if (effectiveTone == ToneColor.WHITE) {
             Color(0xFF161616)
         } else {
             Color(0xFFF5F5F5)
@@ -608,7 +863,7 @@ private fun WidgetLegibilityPreview(
         )
     }
 
-    val darkOnLeft = (textColor == ToneColor.WHITE) != isRightAligned
+    val darkOnLeft = (effectiveTone == ToneColor.WHITE) != isRightAligned
     val previewGradientColors = if (darkOnLeft) {
         listOf(
             Color(0xFF1D2636),
@@ -635,14 +890,17 @@ private fun WidgetLegibilityPreview(
             )
             .padding(if (background == WidgetBackground.TRANSPARENT) 0.dp else 4.dp)
     ) {
+        val normalizedPadding = padding.normalized()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(if (background == WidgetBackground.TRANSPARENT) 0.dp else 20.dp))
                 .background(widgetBgColor)
                 .padding(
-                    horizontal = size.rowHorizontalPaddingDp.dp,
-                    vertical = (size.rowVerticalPaddingDp + 4f).dp
+                    start = normalizedPadding.leftDp.dp,
+                    top = (normalizedPadding.topDp + size.rowVerticalPaddingDp).dp,
+                    end = normalizedPadding.rightDp.dp,
+                    bottom = (normalizedPadding.bottomDp + size.rowVerticalPaddingDp).dp
                 ),
             horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy((size.rowVerticalPaddingDp * 2f).dp)
@@ -662,7 +920,8 @@ private fun WidgetLegibilityPreview(
                                 entry = messagesEntry,
                                 size = size.iconSizeDp.dp,
                                 iconStyle = iconStyle,
-                                textColor = textColor
+                                textColor = textColor,
+                                customTextColor = iconCustomColor
                             )
                         } else {
                             Box(
@@ -684,7 +943,8 @@ private fun WidgetLegibilityPreview(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                         style = TextStyle(
-                            color = fgColor,
+                            color = titleColor,
+                            fontFamily = previewFontFamily,
                             fontSize = size.labelSp.sp,
                             fontWeight = FontWeight.Medium,
                             shadow = previewShadow,
@@ -705,7 +965,8 @@ private fun WidgetLegibilityPreview(
                                 entry = messagesEntry,
                                 size = size.iconSizeDp.dp,
                                 iconStyle = iconStyle,
-                                textColor = textColor
+                                textColor = textColor,
+                                customTextColor = iconCustomColor
                             )
                         } else {
                             Box(
@@ -734,7 +995,8 @@ private fun WidgetLegibilityPreview(
                                 entry = whatsAppEntry,
                                 size = size.iconSizeDp.dp,
                                 iconStyle = iconStyle,
-                                textColor = textColor
+                                textColor = textColor,
+                                customTextColor = iconCustomColor
                             )
                         } else {
                             Box(
@@ -760,7 +1022,8 @@ private fun WidgetLegibilityPreview(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = fgColor,
+                                color = titleColor,
+                                fontFamily = previewFontFamily,
                                 fontSize = size.labelSp.sp,
                                 fontWeight = FontWeight.Medium,
                                 shadow = previewShadow,
@@ -778,16 +1041,19 @@ private fun WidgetLegibilityPreview(
                     }
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = titleColor)) {
                                 append("Alice")
                             }
-                            append("  On my way — see you in 10 mins!")
+                            withStyle(SpanStyle(color = notifTextColor)) {
+                                append("  On my way — see you in 10 mins!")
+                            }
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = previewNotifIndent,
                         style = TextStyle(
-                            color = fgColor,
+                            color = notifTextColor,
+                            fontFamily = previewFontFamily,
                             fontSize = size.notifSp.sp,
                             shadow = previewShadow,
                             textAlign = previewTextAlign
@@ -795,16 +1061,19 @@ private fun WidgetLegibilityPreview(
                     )
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = titleColor)) {
                                 append("Team Chat")
                             }
-                            append("  Android 17 build is ready to install")
+                            withStyle(SpanStyle(color = notifTextColor)) {
+                                append("  Android 17 build is ready to install")
+                            }
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = previewNotifIndent,
                         style = TextStyle(
-                            color = fgColor,
+                            color = notifTextColor,
+                            fontFamily = previewFontFamily,
                             fontSize = size.notifSp.sp,
                             shadow = previewShadow,
                             textAlign = previewTextAlign
@@ -822,7 +1091,8 @@ private fun WidgetLegibilityPreview(
                                 entry = whatsAppEntry,
                                 size = size.iconSizeDp.dp,
                                 iconStyle = iconStyle,
-                                textColor = textColor
+                                textColor = textColor,
+                                customTextColor = iconCustomColor
                             )
                         } else {
                             Box(

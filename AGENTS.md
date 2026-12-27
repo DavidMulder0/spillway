@@ -6,14 +6,23 @@ Spillway is an **Android 17 (`minSdk = 37`, `targetSdk = 37`, `compileSdk = 37.0
 
 ## Quick Commands
 
-- **Run unit tests & assemble debug APK**:
+- **Run unit tests & assemble fast APK (default build required after each change ready for testing — link it in the reply)**:
   ```bash
-  ./gradlew testDebugUnitTest assembleDebug
+  ./gradlew testDebugUnitTest assembleFast
   ```
-  *(Output APK: `app/build/outputs/apk/debug/app-debug.apk`)*
+  *(Output APK: `app/build/outputs/apk/fast/app-fast.apk`)*
+- **Assemble release APK (for actual releases only, not routine testing)**:
+  ```bash
+  ./gradlew assembleRelease
+  ```
+  *(Output APK: `app/build/outputs/apk/release/app-release.apk`)*
+- **Build types**:
+  - `fast` *(default for development/testing — do not use `assembleDebug`)*: initialized from `release` (same `applicationId`, release signing key, and `isDebuggable = false`, so it updates the live app on device in place without losing data/widgets and runs at release-like speed), but disables R8 minification/optimization and resource shrinking (`isMinifyEnabled = false`, `isShrinkResources = false`) for much faster rebuilds.
+  - `release`: full R8 optimization (`proguard-android-optimize.txt`), minification, and resource shrinking. Slow on Compose + Material 3; use only for final release builds.
+  - `debug`: `debuggable = true` with debug signing and `debugImplementation` tooling; won't install over a release-signed app without uninstalling.
 - **Install onto a connected Xiaomi / Android 17 device**:
   ```bash
-  ./gradlew installDebug
+  ./gradlew installFast
   ```
 - **Local Toolchain**:
   - OpenJDK 21: `/opt/homebrew/opt/openjdk@21` — configure via `JAVA_HOME` or `~/.gradle/gradle.properties`. **Never** commit `org.gradle.java.home` or other machine-specific paths to the repo's `gradle.properties` (breaks Linux/CI/F-Droid builds).

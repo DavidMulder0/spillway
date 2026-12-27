@@ -31,4 +31,20 @@
         android:layout_marginStart="12dp"
         android:layout_weight="1" />
 
+    <FrameLayout
+        android:id="@+id/status_dismiss_btn"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="4dp"
+        android:visibility="gone">
+        <ImageView
+            android:id="@+id/status_dismiss_icon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/widget_whats_new_dismiss"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close_subtle" />
+    </FrameLayout>
+
 </LinearLayout>

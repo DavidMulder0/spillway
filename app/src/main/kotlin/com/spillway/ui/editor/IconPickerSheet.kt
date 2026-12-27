@@ -2,6 +2,7 @@ package com.spillway.ui.editor
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -32,11 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import com.spillway.data.IconAliasStore
 import com.spillway.data.IconPackInfo
 import com.spillway.data.IconPackRepository
 import com.spillway.model.AppEntry
@@ -61,6 +65,9 @@ fun IconPickerSheet(
         globalIconStyle = globalIconStyle,
         defaultButtonLabel = "Default",
         isFolderPicker = false,
+        aliasKey = IconAliasStore.appKey(app.packageName),
+        appLabel = app.cachedLabel,
+        packageName = app.packageName,
         onPick = onPick,
         onDismiss = onDismiss
     )
@@ -75,36 +82,82 @@ fun IconPickerSheet(
     globalIconStyle: IconStyle,
     defaultButtonLabel: String = "Default",
     isFolderPicker: Boolean = false,
+    aliasKey: String? = null,
+    appLabel: String? = null,
+    packageName: String? = null,
     onPick: (IconOverride?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val aliasStore = remember(context) { IconAliasStore(context) }
     var selectedPack by remember {
         mutableStateOf(
-            currentOverride?.packPackage
-                ?: (globalIconStyle as? IconStyle.IconPack)?.packageName
+            (globalIconStyle as? IconStyle.IconPack)?.packageName
+                ?: currentOverride?.packPackage
                 ?: installedIconPacks.firstOrNull()?.packageName
         )
     }
     var query by remember { mutableStateOf("") }
 
-    val drawableNames by produceState(emptyList<String>(), selectedPack, isFolderPicker) {
+    val loadedPack by produceState(
+        initialValue = emptyList<String>() to emptyList<String>(),
+        selectedPack,
+        isFolderPicker,
+        aliasKey,
+        appLabel,
+        packageName
+    ) {
         val pack = selectedPack
-        value = if (pack == null) emptyList() else withContext(Dispatchers.IO) {
-            val all = IconPackRepository.listPackDrawables(context, pack)
-            if (!isFolderPicker) {
-                all
-            } else {
-                val suggested = IconPackRepository.listPackFolderSuggestions(context, pack)
-                val suggestedSet = suggested.toHashSet()
-                suggested + all.filterNot { it in suggestedSet }
+        value = if (pack == null) {
+            emptyList<String>() to emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                val all = IconPackRepository.listPackDrawables(context, pack)
+                val recorded = aliasKey?.let { aliasStore.getRecordedDrawables(it) }.orEmpty()
+                val suggested = if (isFolderPicker) {
+                    val folderSuggested = IconPackRepository.listPackFolderSuggestions(context, pack)
+                    val fromHistory = IconAliasStore.suggestDrawables(
+                        availableDrawables = all,
+                        recordedNames = recorded,
+                        maxResults = 12
+                    )
+                    (fromHistory + folderSuggested).distinct().take(24)
+                } else {
+                    val candidates = buildList {
+                        currentOverride?.drawableName?.let { add(it) }
+                        addAll(recorded)
+                    }
+                    IconAliasStore.suggestDrawables(
+                        availableDrawables = all,
+                        recordedNames = candidates,
+                        appLabel = appLabel,
+                        packageName = packageName,
+                        maxResults = 24
+                    )
+                }
+                val orderedAll = if (!isFolderPicker) {
+                    all
+                } else {
+                    val suggestedSet = suggested.toHashSet()
+                    suggested + all.filterNot { it in suggestedSet }
+                }
+                suggested to orderedAll
             }
         }
     }
+    val suggestedNames = loadedPack.first
+    val drawableNames = loadedPack.second
     val filtered = remember(drawableNames, query) {
         if (query.isBlank()) drawableNames
         else drawableNames.filter { it.contains(query.trim(), ignoreCase = true) }
+    }
+
+    val handlePick: (IconOverride?) -> Unit = { ovr ->
+        if (ovr != null && !aliasKey.isNullOrBlank()) {
+            aliasStore.recordPick(aliasKey, ovr.drawableName)
+        }
+        onPick(ovr)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -130,7 +183,7 @@ fun IconPickerSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
-                OutlinedButton(onClick = { onPick(null) }) { Text(defaultButtonLabel) }
+                OutlinedButton(onClick = { handlePick(null) }) { Text(defaultButtonLabel) }
             }
 
             if (installedIconPacks.isEmpty()) {
@@ -156,6 +209,28 @@ fun IconPickerSheet(
             )
 
             val pack = selectedPack
+            if (pack != null && query.isBlank() && suggestedNames.isNotEmpty() && !isFolderPicker) {
+                Text(
+                    text = "Suggested",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    items(suggestedNames, key = { "sug:$it" }) { name ->
+                        PackIconCell(pack, name) { handlePick(IconOverride(pack, name)) }
+                    }
+                }
+            }
+
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(64.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -164,7 +239,7 @@ fun IconPickerSheet(
             ) {
                 if (pack != null) {
                     items(filtered, key = { it }) { name ->
-                        PackIconCell(pack, name) { onPick(IconOverride(pack, name)) }
+                        PackIconCell(pack, name) { handlePick(IconOverride(pack, name)) }
                     }
                 }
             }

@@ -3,15 +3,19 @@ package com.spillway.widget
 import com.spillway.model.AppEntry
 import com.spillway.model.AppGroup
 import com.spillway.model.AppLabelVisibility
+import com.spillway.model.BadgeTapAction
 import com.spillway.model.GroupDisplayMode
+import com.spillway.model.HslColor
 import com.spillway.model.IconOverride
 import com.spillway.model.IconStyle
 import com.spillway.model.MonochromeTint
 import com.spillway.model.NetworkCondition
 import com.spillway.model.ToneColor
+import com.spillway.model.WhatsNewCatalog
 import com.spillway.model.WidgetAlignment
 import com.spillway.model.WidgetBackground
 import com.spillway.model.WidgetConfig
+import com.spillway.model.WidgetPadding
 import com.spillway.model.WidgetSize
 import com.spillway.notification.AppNotificationSummary
 import com.spillway.notification.FilteredNotification
@@ -291,6 +295,52 @@ class WidgetRowBuilderTest {
     }
 
     @Test
+    fun `changing customTextColor changes stableIds for standard and collapsed rows`() {
+        val base = WidgetConfig(
+            appWidgetId = 58,
+            textColor = ToneColor.WHITE,
+            customTextColor = null,
+            iconStyle = IconStyle.Monochrome(tint = MonochromeTint.MATCH_TEXT),
+            groups = listOf(
+                AppGroup(id = "main", name = "Main", isCollapsible = false, apps = listOf(app(1))),
+                AppGroup(id = "tools", name = "Tools", isCollapsible = true, apps = listOf(app(2), app(3)))
+            )
+        )
+        val purple = base.copy(customTextColor = HslColor.fromArgb(0xFF6750A4.toInt()))
+        val teal = base.copy(customTextColor = HslColor.fromArgb(0xFF00897B.toInt()))
+
+        val baseRows = WidgetRowBuilder.buildRows(base, emptyMap(), true, 300)
+        val purpleRows = WidgetRowBuilder.buildRows(purple, emptyMap(), true, 300)
+        val tealRows = WidgetRowBuilder.buildRows(teal, emptyMap(), true, 300)
+
+        assertNotEquals(baseRows[0].stableId, purpleRows[0].stableId)
+        assertNotEquals(purpleRows[0].stableId, tealRows[0].stableId)
+        assertNotEquals(baseRows[1].stableId, purpleRows[1].stableId)
+        assertNotEquals(purpleRows[1].stableId, tealRows[1].stableId)
+    }
+
+    @Test
+    fun `effectiveTone derives drop shadow contrast dynamically from custom text color luminance`() {
+        val lightCustom = WidgetConfig(
+            appWidgetId = 59,
+            textColor = ToneColor.BLACK,
+            customTextColor = HslColor.fromArgb(0xFFD0BCFF.toInt()) // light lavender
+        )
+        val darkCustom = WidgetConfig(
+            appWidgetId = 60,
+            textColor = ToneColor.WHITE,
+            customTextColor = HslColor.fromArgb(0xFF6750A4.toInt()) // deep purple
+        )
+        val defaultWhite = WidgetConfig(appWidgetId = 61, textColor = ToneColor.WHITE)
+        val defaultBlack = WidgetConfig(appWidgetId = 62, textColor = ToneColor.BLACK)
+
+        assertEquals(ToneColor.WHITE, lightCustom.effectiveTone)
+        assertEquals(ToneColor.BLACK, darkCustom.effectiveTone)
+        assertEquals(ToneColor.WHITE, defaultWhite.effectiveTone)
+        assertEquals(ToneColor.BLACK, defaultBlack.effectiveTone)
+    }
+
+    @Test
     fun `toggling alignment changes stableIds for all row types and preserves collapsed row LTR order`() {
         val a1 = app(1)
         val a2 = app(2)
@@ -332,6 +382,36 @@ class WidgetRowBuilderTest {
         val hiddenId = WidgetRowBuilder.buildRows(hidden, emptyMap(), true, 300).single().stableId
 
         assertNotEquals(baseId, hiddenId)
+    }
+
+    @Test
+    fun `changing font changes stableId on text rows and leaves CollapsedIconsRow stable`() {
+        val a1 = app(1)
+        val a2 = app(2)
+        val a3 = app(3)
+        val a4 = app(4)
+        val base = WidgetConfig(
+            appWidgetId = 65,
+            font = com.spillway.model.WidgetFont.DEFAULT,
+            groups = listOf(
+                AppGroup(id = "main", name = "Main", isCollapsible = false, apps = listOf(a1, a2)),
+                AppGroup(id = "tools", name = "Tools", isCollapsible = true, apps = listOf(a3, a4))
+            )
+        )
+        val syne = base.copy(font = com.spillway.model.WidgetFont.SYNE)
+        val notifs = mapOf(a2.packageProfileKey to notifSummary(2))
+
+        val baseRows = WidgetRowBuilder.buildRows(base, notifs, hasNotificationAccess = false, minWidthDp = 300)
+        val syneRows = WidgetRowBuilder.buildRows(syne, notifs, hasNotificationAccess = false, minWidthDp = 300)
+
+        assertEquals(4, baseRows.size)
+        assertEquals(4, syneRows.size)
+        // PermissionWarningRow, StandardAppRow, NotificationAppRow should all change stableId
+        assertNotEquals(baseRows[0].stableId, syneRows[0].stableId)
+        assertNotEquals(baseRows[1].stableId, syneRows[1].stableId)
+        assertNotEquals(baseRows[2].stableId, syneRows[2].stableId)
+        // CollapsedIconsRow has no text, so its stableId remains stable
+        assertEquals(baseRows[3].stableId, syneRows[3].stableId)
     }
 
     @Test
@@ -627,7 +707,7 @@ class WidgetRowBuilderTest {
         )
         val notifs = mapOf(a2.packageProfileKey to notifSummary(2))
 
-        val systemConfig = WidgetConfig(appWidgetId = 90, iconStyle = IconStyle.System, groups = listOf(group))
+        val systemConfig = WidgetConfig(appWidgetId = 90, iconStyle = IconStyle.System(), groups = listOf(group))
         val noneConfig = systemConfig.copy(iconStyle = IconStyle.None)
 
         val systemRows = WidgetRowBuilder.buildRows(systemConfig, notifs, true, 300)
@@ -650,5 +730,189 @@ class WidgetRowBuilderTest {
         assertEquals("Messages", WidgetRenderer.formatNoIconAppLabel("Messages", 3, 3))
         assertEquals("Messages (5)", WidgetRenderer.formatNoIconAppLabel("Messages", 5, 3))
         assertEquals("Messages (2)", WidgetRenderer.formatNoIconAppLabel("Messages", 2, 0))
+    }
+
+    @Test
+    fun `buildAppPopupRows bypasses maxNotifications cap to show hidden notifications`() {
+        val mutedApp = app(1).copy(maxNotifications = 0)
+        val config = WidgetConfig(
+            appWidgetId = 95,
+            badgeTapAction = BadgeTapAction.OPEN_OVERLAY,
+            groups = listOf(AppGroup(id = "g1", name = "Main", apps = listOf(mutedApp)))
+        )
+        val summary = notifSummary(6)
+        val rows = WidgetRowBuilder.buildAppPopupRows(
+            config = config,
+            app = mutedApp,
+            notifications = mapOf(mutedApp.packageProfileKey to summary)
+        )
+        assertEquals(1, rows.size)
+        val popupRow = rows[0] as WidgetRow.NotificationAppRow
+        assertEquals(6, popupRow.notifications.size)
+        assertEquals(6, popupRow.totalNotificationCount)
+    }
+
+    @Test
+    fun `changing badgeTapAction invalidates row and collapsed stableIds`() {
+        val a1 = app(1).copy(maxNotifications = 0)
+        val a2 = app(2).copy(maxNotifications = 0)
+        val a3 = app(3)
+        val group = AppGroup(
+            id = "g1",
+            name = "Tools",
+            displayMode = GroupDisplayMode.ICON_ROW,
+            apps = listOf(a1, a2, a3)
+        )
+        val notifs = mapOf(
+            a1.packageProfileKey to notifSummary(2),
+            a3.packageProfileKey to notifSummary(4)
+        )
+        val openRows = WidgetRowBuilder.buildRows(
+            WidgetConfig(appWidgetId = 96, badgeTapAction = BadgeTapAction.OPEN_APP, groups = listOf(group)),
+            notifs,
+            true,
+            300
+        )
+        val overlayRows = WidgetRowBuilder.buildRows(
+            WidgetConfig(appWidgetId = 96, badgeTapAction = BadgeTapAction.OPEN_OVERLAY, groups = listOf(group)),
+            notifs,
+            true,
+            300
+        )
+        assertEquals(openRows.size, overlayRows.size)
+        for (i in openRows.indices) {
+            assertNotEquals(openRows[i].stableId, overlayRows[i].stableId)
+        }
+    }
+
+    @Test
+    fun `smartDisplayNotifications formats email titles and invalidates stableId`() {
+        val mail = app(1)
+        val group = AppGroup(id = "g1", name = "Mail", apps = listOf(mail))
+        val notifs = mapOf(
+            mail.packageProfileKey to AppNotificationSummary(
+                allNotifications = listOf(
+                    FilteredNotification(
+                        sbnKey = "k1",
+                        title = "david@gmail.com",
+                        body = "Hi!",
+                        postTime = 200L,
+                        autoCancel = true
+                    ),
+                    FilteredNotification(
+                        sbnKey = "k2",
+                        title = "no-reply@mail.gitlab.com",
+                        body = "Pipeline passed",
+                        postTime = 100L,
+                        autoCancel = true
+                    )
+                )
+            )
+        )
+
+        val offRow = WidgetRowBuilder.buildRows(
+            WidgetConfig(appWidgetId = 97, smartDisplayNotifications = false, groups = listOf(group)),
+            notifs,
+            true,
+            300
+        ).single() as WidgetRow.NotificationAppRow
+
+        val onRow = WidgetRowBuilder.buildRows(
+            WidgetConfig(appWidgetId = 97, smartDisplayNotifications = true, groups = listOf(group)),
+            notifs,
+            true,
+            300
+        ).single() as WidgetRow.NotificationAppRow
+
+        assertEquals(listOf("david@gmail.com", "no-reply@mail.gitlab.com"), offRow.notifications.map { it.title })
+        assertEquals(listOf("David", "gitlab"), onRow.notifications.map { it.title })
+        assertNotEquals(offRow.stableId, onRow.stableId)
+
+        val folderGroup = AppGroup(
+            id = "f1",
+            name = "Inbox",
+            displayMode = GroupDisplayMode.FOLDER,
+            apps = listOf(mail)
+        )
+        val folderOnRow = WidgetRowBuilder.buildRows(
+            WidgetConfig(appWidgetId = 97, smartDisplayNotifications = true, groups = listOf(folderGroup)),
+            notifs,
+            true,
+            300
+        ).single() as WidgetRow.FolderNotificationRow
+        assertEquals(listOf("David", "gitlab"), folderOnRow.notifications.map { it.notification.title })
+    }
+
+    @Test
+    fun `padding affects icons per row and invalidates stableIds`() {
+        val noPadCount = WidgetRowBuilder.computeIconsPerRow(
+            minWidthDp = 260,
+            size = WidgetSize.M,
+            horizontalPaddingDp = 0f
+        )
+        val widePadCount = WidgetRowBuilder.computeIconsPerRow(
+            minWidthDp = 260,
+            size = WidgetSize.M,
+            horizontalPaddingDp = 96f
+        )
+        assertTrue(noPadCount > widePadCount)
+
+        val apps = listOf(app(1), app(2), app(3))
+        val stdGroup = AppGroup(id = "g1", name = "Main", apps = listOf(app(1)))
+        val collapsedGroup = AppGroup(id = "g2", name = "Tools", isCollapsible = true, apps = apps)
+
+        val defaultCfg = WidgetConfig(
+            appWidgetId = 98,
+            padding = WidgetPadding.DEFAULT,
+            groups = listOf(stdGroup, collapsedGroup)
+        )
+        val tightCfg = defaultCfg.copy(
+            padding = WidgetPadding(leftDp = 0, topDp = 0, rightDp = 0, bottomDp = 0)
+        )
+
+        val defaultRows = WidgetRowBuilder.buildRows(defaultCfg, emptyMap(), true, 300)
+        val tightRows = WidgetRowBuilder.buildRows(tightCfg, emptyMap(), true, 300)
+
+        assertNotEquals(defaultRows[0].stableId, tightRows[0].stableId)
+        assertNotEquals(defaultRows[1].stableId, tightRows[1].stableId)
+    }
+
+    @Test
+    fun `whatsNew row appears after permission warning and changes stableId with item and style`() {
+        val cfg = WidgetConfig(
+            appWidgetId = 101,
+            groups = listOf(AppGroup(id = "g1", name = "Main", apps = listOf(app(1))))
+        )
+        val item = WhatsNewCatalog.items.first()
+
+        val withWarningAndWhatsNew = WidgetRowBuilder.buildRows(
+            config = cfg,
+            notifications = emptyMap(),
+            hasNotificationAccess = false,
+            minWidthDp = 300,
+            whatsNew = item
+        )
+        assertTrue(withWarningAndWhatsNew[0] is WidgetRow.PermissionWarningRow)
+        assertTrue(withWarningAndWhatsNew[1] is WidgetRow.WhatsNewRow)
+        assertTrue(withWarningAndWhatsNew[2] is WidgetRow.StandardAppRow)
+
+        val darkTextRows = WidgetRowBuilder.buildRows(
+            config = cfg.copy(textColor = ToneColor.BLACK),
+            notifications = emptyMap(),
+            hasNotificationAccess = false,
+            minWidthDp = 300,
+            whatsNew = item
+        )
+        assertNotEquals(withWarningAndWhatsNew[1].stableId, darkTextRows[1].stableId)
+
+        val withoutWhatsNew = WidgetRowBuilder.buildRows(
+            config = cfg,
+            notifications = emptyMap(),
+            hasNotificationAccess = true,
+            minWidthDp = 300,
+            whatsNew = null
+        )
+        assertEquals(1, withoutWhatsNew.size)
+        assertTrue(withoutWhatsNew[0] is WidgetRow.StandardAppRow)
     }
 }

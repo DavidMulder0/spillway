@@ -4,6 +4,7 @@
     <string name="notification_listener_label">Spillway Widget Notifications</string>
     <string name="widget_permission_missing">Notification access disabled — Tap to enable</string>
     <string name="widget_empty_config">Tap to add groups &amp; apps in Spillway</string>
+    <string name="widget_whats_new_dismiss">Dismiss</string>
     <string name="privacy_title">Privacy Statement</string>
     <string name="privacy_summary">100% offline · No internet permission · No data collected</string>
     <string name="privacy_intro">Spillway is designed to work completely offline on your device. It does not connect to the internet whatsoever—in fact, the Android INTERNET permission is not requested and is explicitly stripped from the app manifest so Spillway cannot access the network.</string>
@@ -20,4 +21,5 @@
     <string name="preview_notif_1"><b>Alex</b> On my way now</string>
     <string name="preview_notif_2"><b>Sam</b> Dinner at 7?</string>
     <string name="preview_notif_badge">4</string>
+    <string name="popup_clear_all">Clear all</string>
 </resources>

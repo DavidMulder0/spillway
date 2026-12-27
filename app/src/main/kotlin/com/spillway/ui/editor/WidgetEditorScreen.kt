@@ -92,13 +92,15 @@ import kotlin.math.round
 
 private enum class EditorTab(val label: String) {
     APPS("Apps"),
-    STYLE("Style")
+    STYLE("Style"),
+    BEHAVIOR("Behavior")
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WidgetEditorScreen(
     initialConfig: WidgetConfig,
+    initialTab: Int = 0,
     title: String = "Configure Widget",
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
@@ -123,7 +125,9 @@ fun WidgetEditorScreen(
         )
     }
 
-    var selectedTab by remember { mutableIntStateOf(EditorTab.APPS.ordinal) }
+    var selectedTab by remember(initialTab) {
+        mutableIntStateOf(initialTab.coerceIn(0, EditorTab.entries.lastIndex))
+    }
     var showSetupSheet by remember { mutableStateOf(false) }
     var demoModeUnlocked by remember(context) {
         mutableStateOf(DemoWidgetProvider.isDemoModeUnlocked(context))
@@ -226,6 +230,7 @@ fun WidgetEditorScreen(
                     groups = config.groups,
                     iconStyle = config.iconStyle,
                     textColor = config.textColor,
+                    customTextColor = config.customTextColorArgb,
                     hasNotifAccess = hasNotifAccess,
                     hasUnrestrictedBattery = hasUnrestrictedBattery,
                     showDemoControls = demoModeUnlocked || config.isDemo,
@@ -291,20 +296,44 @@ fun WidgetEditorScreen(
 
                 EditorTab.STYLE -> StyleTab(
                     textColor = config.textColor,
+                    customTextColor = config.customTextColor,
+                    iconColorOverride = config.iconColorOverride,
+                    titleColorOverride = config.titleColorOverride,
+                    notifTextColorOverride = config.notifTextColorOverride,
                     dropShadow = config.dropShadow,
                     background = config.background,
                     size = config.size,
+                    padding = config.padding,
                     alignment = config.alignment,
                     appLabelVisibility = config.appLabelVisibility,
+                    font = config.font,
                     iconStyle = config.iconStyle,
                     installedIconPacks = installedIconPacks,
-                    onTextColorChange = { config = config.copy(textColor = it) },
+                    configuredApps = config.groups.flatMap { it.apps },
+                    onTextColorChange = { config = config.copy(textColor = it, customTextColor = null) },
+                    onCustomTextColorChange = { config = config.copy(customTextColor = it) },
+                    onIconColorOverrideChange = { config = config.copy(iconColorOverride = it) },
+                    onTitleColorOverrideChange = { config = config.copy(titleColorOverride = it) },
+                    onNotifTextColorOverrideChange = { config = config.copy(notifTextColorOverride = it) },
                     onDropShadowChange = { config = config.copy(dropShadow = it) },
                     onBackgroundChange = { config = config.copy(background = it) },
                     onSizeChange = { config = config.copy(size = it) },
+                    onPaddingChange = { config = config.copy(padding = it) },
                     onAlignmentChange = { config = config.copy(alignment = it) },
-                    onAppLabelVisibilityChange = { config = config.copy(appLabelVisibility = it) },
+                    onFontChange = { config = config.copy(font = it) },
                     onIconStyleChange = { config = config.copy(iconStyle = it) }
+                )
+
+                EditorTab.BEHAVIOR -> BehaviorTab(
+                    iconStyle = config.iconStyle,
+                    appLabelVisibility = config.appLabelVisibility,
+                    badgeTapAction = config.badgeTapAction,
+                    smartDisplayNotifications = config.smartDisplayNotifications,
+                    onAppLabelVisibilityChange = { config = config.copy(appLabelVisibility = it) },
+                    onBadgeTapActionChange = { config = config.copy(badgeTapAction = it) },
+                    onSmartDisplayNotificationsChange = {
+                        config = config.copy(smartDisplayNotifications = it)
+                    }
                 )
             }
         }
@@ -363,7 +392,8 @@ fun WidgetEditorScreen(
                             entry = configuringApp,
                             size = 40.dp,
                             iconStyle = config.iconStyle,
-                            textColor = config.textColor
+                            textColor = config.textColor,
+                            customTextColor = config.customTextColorArgb
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -372,11 +402,11 @@ fun WidgetEditorScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = if (configuringApp.iconOverride != null) {
-                                    "Custom override"
-                                } else {
-                                    "Using widget style"
-                                },
+                                text = formatOverrideStatus(
+                                    override = configuringApp.iconOverride,
+                                    globalIconStyle = config.iconStyle,
+                                    defaultLabel = "Using widget style"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -482,6 +512,7 @@ fun WidgetEditorScreen(
             globalIconStyle = config.iconStyle,
             defaultButtonLabel = "Auto",
             isFolderPicker = true,
+            aliasKey = com.spillway.data.IconAliasStore.folderKey(folderIconPickerGroup.name),
             onPick = { ovr ->
                 updateGroup(folderIconPickerGroup.id) { it.copy(folderIconOverride = ovr) }
                 folderIconPickerGroupId = null
@@ -597,6 +628,7 @@ private fun AppsTab(
     groups: List<AppGroup>,
     iconStyle: IconStyle,
     textColor: ToneColor,
+    customTextColor: Int?,
     hasNotifAccess: Boolean,
     hasUnrestrictedBattery: Boolean,
     showDemoControls: Boolean,
@@ -681,6 +713,7 @@ private fun AppsTab(
                     group = group,
                     iconStyle = iconStyle,
                     textColor = textColor,
+                    customTextColor = customTextColor,
                     dragHandleModifier = groupDragHandle,
                     onChangeDisplayMode = { mode -> onChangeDisplayMode(group.id, mode) },
                     onFolderIconClick = { onFolderIconClick(group) },
@@ -759,6 +792,7 @@ private fun GroupEditorCard(
     group: AppGroup,
     iconStyle: IconStyle,
     textColor: ToneColor,
+    customTextColor: Int?,
     dragHandleModifier: Modifier,
     onChangeDisplayMode: (GroupDisplayMode) -> Unit,
     onFolderIconClick: () -> Unit,
@@ -895,7 +929,8 @@ private fun GroupEditorCard(
                         folderIconOverride = group.folderIconOverride,
                         size = 34.dp,
                         iconStyle = iconStyle,
-                        textColor = textColor
+                        textColor = textColor,
+                        customTextColor = customTextColor
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -904,11 +939,11 @@ private fun GroupEditorCard(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = if (group.folderIconOverride != null) {
-                                "Custom override"
-                            } else {
-                                "Auto default"
-                            },
+                            text = formatOverrideStatus(
+                                override = group.folderIconOverride,
+                                globalIconStyle = iconStyle,
+                                defaultLabel = "Auto default"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -949,6 +984,7 @@ private fun GroupEditorCard(
                             size = 30.dp,
                             iconStyle = iconStyle,
                             textColor = textColor,
+                            customTextColor = customTextColor,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable { onIconClick(app) }
@@ -1000,6 +1036,24 @@ private fun notificationLimitLabel(maxNotifications: Int): String =
         1 -> "Max 1 notification"
         else -> "Max $clamped notifications"
     }
+
+private fun formatOverrideStatus(
+    override: com.spillway.model.IconOverride?,
+    globalIconStyle: IconStyle,
+    defaultLabel: String
+): String {
+    if (override == null) return defaultLabel
+    return when (globalIconStyle) {
+        is IconStyle.IconPack -> if (override.packPackage == globalIconStyle.packageName) {
+            "Custom icon (${override.drawableName})"
+        } else {
+            "Custom icon saved (name matched in this pack if available)"
+        }
+        is IconStyle.System -> "Custom icon saved (inactive in System)"
+        is IconStyle.Monochrome -> "Custom icon saved (inactive in Monochrome)"
+        is IconStyle.None -> "Custom icon saved (icons hidden)"
+    }
+}
 
 @Composable
 private fun MoreVertIcon(modifier: Modifier = Modifier) {

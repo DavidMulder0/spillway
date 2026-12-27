@@ -5,10 +5,13 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +21,7 @@ import android.view.animation.AccelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import com.spillway.R
 import com.spillway.data.WidgetConfigStore
@@ -25,6 +29,7 @@ import com.spillway.model.AppLabelVisibility
 import com.spillway.model.ToneColor
 import com.spillway.model.WidgetAlignment
 import com.spillway.notification.NotificationRepository
+import com.spillway.notification.SpillwayNotificationService
 import kotlin.math.roundToInt
 
 /**
@@ -53,28 +58,56 @@ class FolderPopupActivity : Activity() {
             dismissAnimated()
         }
         val groupId = intent.getStringExtra(EXTRA_GROUP_ID)
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || groupId.isNullOrEmpty()) {
+        val appUniqueKey = intent.getStringExtra(EXTRA_APP_UNIQUE_KEY)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID ||
+            (groupId.isNullOrEmpty() && appUniqueKey.isNullOrEmpty())
+        ) {
             finish()
             return
         }
 
         val config = WidgetConfigStore(this).load(widgetId)
-        val group = config.groups.firstOrNull { it.id == groupId }
-        if (group == null || group.apps.isEmpty()) {
-            finish()
-            return
-        }
-
-        // Always show application names inside the folder popup, even when the widget hides them.
+        // Always show application names inside the popup, even when the widget hides them.
         val popupConfig = config.copy(appLabelVisibility = AppLabelVisibility.NO_NOTIFICATIONS)
-
         val notifications = if (popupConfig.isDemo) {
             DemoWidgetProvider.buildDemoNotifications(popupConfig)
         } else {
             NotificationRepository.summaries.value
         }
 
-        val rows = WidgetRowBuilder.buildFolderPopupRows(popupConfig, group, notifications)
+        val popupApps: List<com.spillway.model.AppEntry>
+        val rows = if (!appUniqueKey.isNullOrEmpty()) {
+            val app = config.groups.asSequence()
+                .flatMap { it.apps.asSequence() }
+                .firstOrNull { it.uniqueKey == appUniqueKey }
+            if (app == null) {
+                finish()
+                return
+            }
+            popupApps = listOf(app)
+            WidgetRowBuilder.buildAppPopupRows(popupConfig, app, notifications)
+        } else {
+            val group = config.groups.firstOrNull { it.id == groupId }
+            if (group == null || group.apps.isEmpty()) {
+                finish()
+                return
+            }
+            popupApps = group.apps
+            WidgetRowBuilder.buildFolderPopupRows(popupConfig, group, notifications)
+        }
+
+        val clearableKeys = popupApps
+            .asSequence()
+            .flatMap { app -> notifications[app.packageProfileKey]?.allNotifications.orEmpty().asSequence() }
+            .map { it.sbnKey }
+            .distinct()
+            .filter { key ->
+                if (key.startsWith(DemoWidgetProvider.DEMO_KEY_PREFIX)) return@filter false
+                val target = NotificationRepository.getActionTarget(key)
+                    ?: SpillwayNotificationService.findLiveActionTarget(key)
+                target == null || target.isClearable
+            }
+            .toList()
         val density = resources.displayMetrics.density
         val marginPx = (12f * density).roundToInt()
         val cardPadPx = (6f * density).roundToInt()
@@ -94,8 +127,26 @@ class FolderPopupActivity : Activity() {
             )
         }
 
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val maxCardWidth = (screenWidth - marginPx * 2).coerceAtMost((360f * density).roundToInt())
+        val minCardWidth = (220f * density).roundToInt().coerceAtMost(maxCardWidth)
+        val sourceBounds: Rect? = intent.getParcelableExtra(EXTRA_SOURCE_BOUNDS, Rect::class.java)
+        val targetWidth = if (sourceBounds != null && sourceBounds.width() > 0) {
+            sourceBounds.width().coerceIn(minCardWidth, maxCardWidth)
+        } else {
+            (screenWidth * 0.82f).roundToInt().coerceIn(minCardWidth, maxCardWidth)
+        }
+        val popupContentWidthDp = ((targetWidth - cardPadPx * 2) / density).toInt()
+
         for (row in rows) {
-            val remoteViews = WidgetRenderer.buildItemRemoteViews(this, popupConfig, row)
+            val remoteViews = WidgetRenderer.buildItemRemoteViews(
+                this,
+                popupConfig,
+                row,
+                minWidthDp = popupContentWidthDp,
+                useRowHorizontalPadding = true
+            )
             val view = runCatching { remoteViews.apply(this, listContainer) }.getOrNull() ?: continue
             bindPopupRowClicks(view, row)
             listContainer.addView(view)
@@ -106,6 +157,78 @@ class FolderPopupActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(listContainer)
         }
+
+        val cardContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        if (clearableKeys.isNotEmpty()) {
+            val isLightText = popupConfig.effectiveTone == ToneColor.WHITE
+            val pillFillColor = if (isLightText) Color.argb(34, 255, 255, 255) else Color.argb(22, 0, 0, 0)
+            val pillStrokeColor = if (isLightText) Color.argb(56, 255, 255, 255) else Color.argb(40, 0, 0, 0)
+            val pillRippleColor = if (isLightText) Color.argb(64, 255, 255, 255) else Color.argb(44, 0, 0, 0)
+
+            val pillShape = GradientDrawable().apply {
+                cornerRadius = 999f * density
+                setColor(pillFillColor)
+                setStroke((1f * density).roundToInt().coerceAtLeast(1), pillStrokeColor)
+            }
+            val pillMask = GradientDrawable().apply {
+                cornerRadius = 999f * density
+                setColor(Color.WHITE)
+            }
+
+            val clearButton = TextView(this).apply {
+                text = getString(R.string.popup_clear_all)
+                setTextColor(popupConfig.effectiveTextColorArgb)
+                typeface = TextBitmapRenderer.getTypeface(this@FolderPopupActivity, popupConfig.font)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, (popupConfig.size.notifSp * 0.9f).coerceIn(11.5f, 15f))
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                minHeight = (30f * density).roundToInt()
+                val hPad = (12f * density).roundToInt()
+                val vPad = (5f * density).roundToInt()
+                setPadding(hPad, vPad, hPad, vPad)
+                background = RippleDrawable(ColorStateList.valueOf(pillRippleColor), pillShape, pillMask)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    WidgetActionActivity.clearNotifications(applicationContext, clearableKeys)
+                    dismissAnimated()
+                }
+            }
+
+            val headerPadH = (popupConfig.size.rowHorizontalPaddingDp * density).roundToInt()
+            val headerPadV = (4f * density).roundToInt()
+            val headerRow = FrameLayout(this).apply {
+                setPadding(headerPadH, headerPadV, headerPadH, (2f * density).roundToInt())
+                addView(
+                    clearButton,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        gravity = Gravity.CENTER_VERTICAL or
+                            if (popupConfig.alignment == WidgetAlignment.RIGHT) Gravity.START else Gravity.END
+                    }
+                )
+            }
+            cardContent.addView(
+                headerRow,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        cardContent.addView(
+            scrollView,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         blurEnabled = windowManager.isCrossWindowBlurEnabled
         targetBlurRadiusPx = if (blurEnabled) (24f * density).roundToInt() else 0
@@ -118,12 +241,12 @@ class FolderPopupActivity : Activity() {
             if (blurEnabled) blurBehindRadius = 0
         }
 
-        val cardBgColor = if (popupConfig.textColor == ToneColor.WHITE) {
+        val cardBgColor = if (popupConfig.effectiveTone == ToneColor.WHITE) {
             Color.argb(if (blurEnabled) 180 else 220, 22, 24, 28)
         } else {
             Color.argb(if (blurEnabled) 195 else 232, 245, 245, 248)
         }
-        val strokeColor = if (popupConfig.textColor == ToneColor.WHITE) {
+        val strokeColor = if (popupConfig.effectiveTone == ToneColor.WHITE) {
             Color.argb(46, 255, 255, 255)
         } else {
             Color.argb(38, 0, 0, 0)
@@ -132,17 +255,6 @@ class FolderPopupActivity : Activity() {
             cornerRadius = 20f * density
             setColor(cardBgColor)
             setStroke((1f * density).roundToInt().coerceAtLeast(1), strokeColor)
-        }
-
-        val screenWidth = resources.displayMetrics.widthPixels
-        val screenHeight = resources.displayMetrics.heightPixels
-        val maxCardWidth = (screenWidth - marginPx * 2).coerceAtMost((360f * density).roundToInt())
-        val minCardWidth = (220f * density).roundToInt().coerceAtMost(maxCardWidth)
-        val sourceBounds: Rect? = intent.getParcelableExtra(EXTRA_SOURCE_BOUNDS, Rect::class.java)
-        val targetWidth = if (sourceBounds != null && sourceBounds.width() > 0) {
-            sourceBounds.width().coerceIn(minCardWidth, maxCardWidth)
-        } else {
-            (screenWidth * 0.82f).roundToInt().coerceIn(minCardWidth, maxCardWidth)
         }
 
         val card = FrameLayout(this).apply {
@@ -158,7 +270,7 @@ class FolderPopupActivity : Activity() {
             scaleY = START_SCALE
             translationY = 10f * density
             addView(
-                scrollView,
+                cardContent,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -180,6 +292,7 @@ class FolderPopupActivity : Activity() {
             positionCard(
                 root = root,
                 card = card,
+                scrollView = scrollView,
                 sourceBounds = sourceBounds,
                 alignment = popupConfig.alignment,
                 marginPx = marginPx,
@@ -313,6 +426,7 @@ class FolderPopupActivity : Activity() {
     private fun positionCard(
         root: View,
         card: View,
+        scrollView: View,
         sourceBounds: Rect?,
         alignment: WidgetAlignment,
         marginPx: Int,
@@ -324,6 +438,10 @@ class FolderPopupActivity : Activity() {
         val maxHeight = (rootHeight - marginPx * 2).coerceAtLeast(1)
 
         if (card.height > maxHeight) {
+            scrollView.layoutParams = (scrollView.layoutParams as LinearLayout.LayoutParams).apply {
+                height = 0
+                weight = 1f
+            }
             card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
                 height = maxHeight
             }
@@ -359,6 +477,7 @@ class FolderPopupActivity : Activity() {
 
     companion object {
         const val EXTRA_GROUP_ID = "com.spillway.extra.POPUP_GROUP_ID"
+        const val EXTRA_APP_UNIQUE_KEY = "com.spillway.extra.POPUP_APP_UNIQUE_KEY"
         const val EXTRA_SOURCE_BOUNDS = "com.spillway.extra.POPUP_SOURCE_BOUNDS"
 
         private const val START_SCALE = 0.92f

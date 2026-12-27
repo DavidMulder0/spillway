@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -152,6 +153,11 @@ private fun SpillwayAppRoot() {
     }
 
     if (editingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+        val openedFromDashboard = forceDashboard || activeIds.size > 1
+        BackHandler(enabled = openedFromDashboard) {
+            forceDashboard = true
+            editingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        }
         val config = remember(editingWidgetId, configRevision) { store.load(editingWidgetId) }
         WidgetEditorScreen(
             initialConfig = config,
@@ -570,7 +576,11 @@ private fun WidgetSummaryCard(
 
     val iconLabel = remember(config.iconStyle) {
         when (val style = config.iconStyle) {
-            is IconStyle.System -> "System"
+            is IconStyle.System -> if (style.shape == com.spillway.model.SystemIconShape.DEFAULT) {
+                "System"
+            } else {
+                "System (${style.shape.displayLabel})"
+            }
             is IconStyle.IconPack -> {
                 IconPackRepository.resolveIconPackLabel(context, style.packageName) ?: "Icon Pack"
             }
@@ -578,7 +588,11 @@ private fun WidgetSummaryCard(
             is IconStyle.None -> "None"
         }
     }
-    val textToneLabel = config.textColor.name.lowercase().replaceFirstChar { it.uppercase() }
+    val textToneLabel = if (config.customTextColor != null) {
+        "Custom"
+    } else {
+        config.textColor.name.lowercase().replaceFirstChar { it.uppercase() }
+    }
 
     Card(
         modifier = Modifier
@@ -638,7 +652,8 @@ private fun WidgetSummaryCard(
                             entry = app,
                             size = 28.dp,
                             iconStyle = config.iconStyle,
-                            textColor = config.textColor
+                            textColor = config.textColor,
+                            customTextColor = config.customTextColorArgb
                         )
                     }
                     if (overflowCount > 0) {

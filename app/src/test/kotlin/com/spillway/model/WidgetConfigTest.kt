@@ -92,4 +92,12 @@ class WidgetConfigTest {
         assertEquals(IconStyle.None, decoded.iconStyle)
         assertEquals(AppLabelVisibility.NEVER, decoded.appLabelVisibility)
     }
+
+    @Test
+    fun `WidgetPadding displaySummary uses plain-English descriptions`() {
+        assertEquals("No padding", WidgetPadding(0, 0, 0, 0).displaySummary())
+        assertEquals("Even spacing", WidgetPadding(12, 12, 12, 12).displaySummary())
+        assertEquals("Horizontal & vertical", WidgetPadding(10, 4, 10, 4).displaySummary())
+        assertEquals("Custom edges", WidgetPadding(10, 4, 8, 12).displaySummary())
+    }
 }

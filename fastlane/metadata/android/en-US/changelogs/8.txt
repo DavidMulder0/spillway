@@ -1,0 +1,6 @@
+- Added custom font support: 5 system fonts and 8 bundled Google Fonts
+- Added custom HSL color pickers for text, titles, icons, and notifications
+- Added adjustable widget padding and redesigned icon shape & style pickers
+- Added folder popup and smart notification formatting improvements
+- Added a dismissible in-widget "What's new" indicator with details dialog
+- Split editor options into Style and Behavior tabs

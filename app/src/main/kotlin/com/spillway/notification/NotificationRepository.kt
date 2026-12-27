@@ -117,15 +117,28 @@ object NotificationRepository {
     fun removeNotificationOptimistically(
         sbnKey: String,
         nowMs: Long = System.currentTimeMillis()
+    ): Boolean = removeNotificationsOptimistically(listOf(sbnKey), nowMs)
+
+    /**
+     * Immediately removes all [sbnKeys] from the in-memory snapshot in a single state update
+     * and records short tombstones so the home screen widget collapses synchronously (0ms).
+     */
+    fun removeNotificationsOptimistically(
+        sbnKeys: Collection<String>,
+        nowMs: Long = System.currentTimeMillis()
     ): Boolean {
-        recentlyDismissedUntilMs[sbnKey] = nowMs + TOMBSTONE_TTL_MS
-        actionTargets.remove(sbnKey)
+        if (sbnKeys.isEmpty()) return false
+        val keySet = if (sbnKeys is Set<String>) sbnKeys else sbnKeys.toSet()
+        for (sbnKey in keySet) {
+            recentlyDismissedUntilMs[sbnKey] = nowMs + TOMBSTONE_TTL_MS
+            actionTargets.remove(sbnKey)
+        }
 
         var changed = false
         _summaries.update { current ->
             val updated = HashMap<PackageProfileKey, AppNotificationSummary>(current.size)
             for ((pkgKey, summary) in current) {
-                val remaining = summary.allNotifications.filterNot { it.sbnKey == sbnKey }
+                val remaining = summary.allNotifications.filterNot { it.sbnKey in keySet }
                 if (remaining.size != summary.allNotifications.size) {
                     changed = true
                 }
@@ -149,6 +162,10 @@ object NotificationRepository {
 
     fun enqueuePendingDismiss(sbnKey: String) {
         pendingDismissKeys.add(sbnKey)
+    }
+
+    fun enqueuePendingDismissals(sbnKeys: Collection<String>) {
+        pendingDismissKeys.addAll(sbnKeys)
     }
 
     fun drainPendingDismissals(): Set<String> {

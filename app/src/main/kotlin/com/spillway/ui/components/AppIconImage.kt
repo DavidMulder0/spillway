@@ -32,8 +32,10 @@ fun FolderIconImage(
     folderIconOverride: IconOverride?,
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
-    iconStyle: IconStyle = IconStyle.System,
-    textColor: ToneColor = ToneColor.WHITE
+    iconStyle: IconStyle = IconStyle.System(),
+    textColor: ToneColor = ToneColor.WHITE,
+    customTextColor: Int? = null,
+    ignoreOverride: Boolean = false
 ) {
     val context = LocalContext.current
     val imageBitmapState = produceState<ImageBitmap?>(
@@ -41,7 +43,9 @@ fun FolderIconImage(
         groupId,
         folderIconOverride,
         iconStyle,
-        textColor
+        textColor,
+        customTextColor,
+        ignoreOverride
     ) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -50,7 +54,9 @@ fun FolderIconImage(
                     groupId = groupId,
                     folderIconOverride = folderIconOverride,
                     iconStyle = iconStyle,
-                    textColor = textColor
+                    textColor = textColor,
+                    customTextColor = customTextColor,
+                    ignoreOverride = ignoreOverride
                 ).asImageBitmap()
             }.getOrNull()
         }
@@ -84,8 +90,10 @@ fun AppIconImage(
     entry: AppEntry,
     modifier: Modifier = Modifier,
     size: Dp = 38.dp,
-    iconStyle: IconStyle = IconStyle.System,
-    textColor: ToneColor = ToneColor.WHITE
+    iconStyle: IconStyle = IconStyle.System(),
+    textColor: ToneColor = ToneColor.WHITE,
+    customTextColor: Int? = null,
+    ignoreOverride: Boolean = false
 ) {
     val context = LocalContext.current
     val imageBitmapState = produceState<ImageBitmap?>(
@@ -93,7 +101,9 @@ fun AppIconImage(
         entry.uniqueKey,
         entry.iconOverride,
         iconStyle,
-        textColor
+        textColor,
+        customTextColor,
+        ignoreOverride
     ) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -101,7 +111,9 @@ fun AppIconImage(
                     context = context,
                     entry = entry,
                     iconStyle = iconStyle,
-                    textColor = textColor
+                    textColor = textColor,
+                    customTextColor = customTextColor,
+                    ignoreOverride = ignoreOverride
                 ).asImageBitmap()
             }.getOrNull()
         }
